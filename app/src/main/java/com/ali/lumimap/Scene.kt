@@ -18,7 +18,7 @@ object Effects {
     val auto = intArrayOf(1, 2, 3, 4, 5, 6, 7, 8, 11, 12, 13, 14, 15)
     /** Birthday pack, used by Auto show in party mode. */
     val birthday = intArrayOf(16, 17, 18, 19, 20, 21)
-    val TEXT_STYLES = listOf("Your color (pulsing)", "Rainbow")
+    val TEXT_STYLES = listOf("Your color (glow)", "3D blue chrome")
 }
 
 val CORNER_NAMES = listOf("Top-left", "Top-right", "Bottom-right", "Bottom-left", "Whole surface")
@@ -191,7 +191,7 @@ object Scene {
             val bg = add()
             floatArrayOf(0f, 0f, 1f, 0f, 1f, 1f, 0f, 1f).copyInto(bg.pts)
         }
-        val palette = intArrayOf(0xFF3CAC, 0xFFD600, 0x00E5FF, 0x9B30FF, 0x20FF50, 0xFF7A00)
+        val palette = intArrayOf(0x1E6BFF, 0x00B4FF, 0x6FA8FF, 0x0A3D9C, 0x8FD3FF, 0x2F5BFF)
         surfaces.filter { it.type != ContentType.TEXT }.forEachIndexed { i, s ->
             s.type = ContentType.EFFECT
             s.effect = Effects.birthday[i % Effects.birthday.size]

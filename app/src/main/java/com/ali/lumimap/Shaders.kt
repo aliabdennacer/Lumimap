@@ -53,6 +53,10 @@ vec3 hsv(float h, float s, float v) {
   vec3 k = clamp(abs(mod(h * 6.0 + vec3(0.0, 4.0, 2.0), 6.0) - 3.0) - 1.0, 0.0, 1.0);
   return v * mix(vec3(1.0), k, s);
 }
+vec3 navy(vec2 uv) {
+  float v = max(1.0 - length(uv - vec2(0.5, 0.45)) * 0.9, 0.0);
+  return vec3(0.004, 0.012, 0.04) + vec3(0.01, 0.04, 0.12) * v;
+}
 
 void main() {
   vec2 uv = vTex.xy / vTex.z;
@@ -128,119 +132,176 @@ void main() {
   } else if (uEffect == 15) {
     col = hsv(fract(t * 0.08), 0.9, 1.0);
   } else if (uEffect == 16) {
-    // Confetti
-    vec3 acc = vec3(0.02);
-    for (int L = 0; L < 3; L++) {
+    // Confetti - metallic blue pieces tumbling in 3D, 4 depth layers
+    vec3 acc = navy(uv);
+    for (int L = 0; L < 4; L++) {
       float fl = float(L);
-      float sc = 9.0 + fl * 6.0;
+      float sc = 22.0 - fl * 4.5;
       vec2 p = uv * vec2(sc, sc * 0.6);
-      p.y -= t * (0.8 + fl * 0.35);
+      p.y -= t * (0.35 + fl * 0.3);
+      p.x += sin(t * 0.5 + fl) * 0.5;
       vec2 id = floor(p);
       vec2 f = fract(p) - 0.5;
       float h = hash(id + fl * 17.0);
-      if (h > 0.5) {
-        float a = t * (h - 0.5) * 12.0 + h * 20.0;
-        vec2 q = f - vec2(sin(t * 2.0 + h * 30.0) * 0.25, (hash(id + 3.1) - 0.5) * 0.4);
+      if (h > 0.45) {
+        float a = h * 20.0 + t * (h - 0.5) * 6.0;
+        vec2 q = f - vec2(sin(t * 1.7 + h * 30.0) * 0.22, (hash(id + 3.1) - 0.5) * 0.35);
         q = mat2(cos(a), -sin(a), sin(a), cos(a)) * q;
-        q.y *= 1.0 + 0.8 * sin(t * 5.0 + h * 40.0);
-        float r = step(abs(q.x), 0.17) * step(abs(q.y), 0.07);
-        acc = mix(acc, hsv(fract(h * 7.0), 0.85, 1.0), r);
+        float cs = cos(t * (2.0 + h * 4.0) + h * 30.0);
+        q.y /= max(abs(cs), 0.08);
+        float soft = 0.02 + (3.0 - fl) * 0.015;
+        float shape = smoothstep(0.16 + soft, 0.16 - soft, abs(q.x)) * smoothstep(0.07 + soft, 0.07 - soft, abs(q.y));
+        vec3 base = h < 0.65 ? vec3(0.08, 0.3, 1.0) : (h < 0.82 ? vec3(0.35, 0.75, 1.0) : vec3(0.8, 0.88, 1.0));
+        vec3 shaded = base * (0.3 + 0.7 * abs(cs)) + vec3(0.9, 0.95, 1.0) * pow(abs(cs), 12.0) * 0.9;
+        acc = mix(acc, shaded * (0.45 + fl * 0.18), shape);
       }
     }
     col = acc;
   } else if (uEffect == 17) {
-    // Balloons
-    vec3 acc = mix(vec3(0.03, 0.01, 0.06), vec3(0.10, 0.02, 0.14), uv.y);
+    // Balloons - glossy 3D spheres, far ones small and dim
+    vec3 acc = navy(uv);
+    vec3 ld = normalize(vec3(-0.45, -0.6, 0.65));
     for (int i = 0; i < 10; i++) {
       float fi = float(i);
+      float dep = (fi + 1.0) / 10.0;
       float h = hash(vec2(fi, 4.2));
-      float sp = 0.10 + 0.08 * hash(vec2(fi, 8.8));
-      float y = 1.3 - fract(t * sp + h) * 1.7;
-      float x = 0.08 + 0.84 * fract(h * 13.7 + fi * 0.37) + 0.03 * sin(t * 1.3 + fi);
-      vec2 d = (uv - vec2(x, y)) * vec2(1.0, 0.8);
-      float r = 0.08;
-      float sy = uv.y - (y + r / 0.8);
-      float str = step(0.0, sy) * step(sy, 0.2) * smoothstep(0.004, 0.0, abs(uv.x - x - 0.012 * sin(sy * 40.0 + t * 3.0)));
-      acc = mix(acc, vec3(0.85), str * 0.6);
-      float body = smoothstep(r, r - 0.008, length(d));
-      float shine = smoothstep(0.025, 0.0, length(d - vec2(-0.028, -0.03)));
-      vec3 bc = hsv(fract(h * 5.3), 0.8, 1.0) * (0.7 + 0.3 * (1.0 - length(d) / r));
-      acc = mix(acc, bc + shine * 0.6, body);
+      float r = 0.045 + 0.06 * dep;
+      float y = 1.0 + r * 2.5 - fract(t * (0.05 + 0.09 * dep) + h) * (1.0 + r * 5.0);
+      float x = 0.06 + 0.88 * fract(h * 13.7 + fi * 0.37) + 0.025 * sin(t * 1.1 + fi * 2.0);
+      float sy = uv.y - (y + r / 0.85);
+      float str = step(0.0, sy) * step(sy, 0.22) * smoothstep(0.003, 0.0, abs(uv.x - x - 0.01 * sin(sy * 35.0 + t * 2.5)));
+      acc = mix(acc, vec3(0.55, 0.65, 0.8) * dep, str * 0.5);
+      vec2 d = (uv - vec2(x, y)) / r;
+      d.y *= 0.85;
+      float rr = dot(d, d);
+      if (rr < 1.0) {
+        vec3 n = vec3(d.x, d.y, sqrt(1.0 - rr));
+        float dif = max(dot(n, ld), 0.0);
+        float spec = pow(max(dot(reflect(-ld, n), vec3(0.0, 0.0, 1.0)), 0.0), 40.0);
+        float rim = pow(1.0 - n.z, 2.5);
+        float k = hash(vec2(fi, 2.2));
+        vec3 base = k < 0.5 ? vec3(0.06, 0.32, 1.0) : (k < 0.75 ? vec3(0.25, 0.65, 1.0) : (k < 0.9 ? vec3(0.04, 0.14, 0.6) : vec3(0.75, 0.82, 0.95)));
+        vec3 cc = base * (0.35 + 0.95 * dif) + vec3(1.0) * spec * 1.1 + vec3(0.35, 0.75, 1.0) * rim * 0.7;
+        acc = mix(acc, cc * (0.65 + 0.35 * dep), smoothstep(1.0, 0.94, rr));
+      }
     }
     col = acc;
   } else if (uEffect == 18) {
-    // Fireworks
-    vec3 acc = vec3(0.0);
-    for (int i = 0; i < 5; i++) {
+    // Fireworks - blue, ice and white bursts with gravity, flash and twinkle
+    vec3 acc = navy(uv) * 0.7;
+    for (int i = 0; i < 6; i++) {
       float fi = float(i);
-      float period = 2.2 + fi * 0.37;
-      float tt = t + fi * 1.3;
+      float period = 2.4 + fi * 0.31;
+      float tt = t + fi * 1.1;
       float cyc = floor(tt / period);
       float lt = fract(tt / period) * period;
       vec2 seed = vec2(fi, cyc);
-      vec2 c0 = vec2(0.15 + 0.7 * hash(seed), 0.15 + 0.45 * hash(seed + 1.3));
-      vec3 fc = hsv(hash(seed + 2.7), 0.75, 1.0);
+      float dep = 0.5 + 0.5 * hash(seed + 5.1);
+      vec2 c0 = vec2(0.12 + 0.76 * hash(seed), 0.12 + 0.45 * hash(seed + 1.3));
+      float k = hash(seed + 2.7);
+      vec3 fc = k < 0.4 ? vec3(0.2, 0.5, 1.0) : (k < 0.7 ? vec3(0.45, 0.85, 1.0) : (k < 0.9 ? vec3(0.85, 0.92, 1.0) : vec3(0.1, 0.25, 1.0)));
       vec2 d = uv - c0;
+      d.y -= lt * lt * 0.018;
       float r = length(d);
       float a = atan(d.y, d.x);
-      float rad = lt * 0.28 * (1.0 - 0.22 * lt);
-      float rays = pow(0.5 + 0.5 * cos(a * 16.0 + hash(seed) * 6.28), 18.0);
-      float ring = smoothstep(0.03, 0.0, abs(r - rad)) + 0.35 * smoothstep(0.09, 0.0, abs(r - rad)) * step(r, rad);
-      float fade = max(0.0, 1.0 - lt / period * 1.1);
-      float sp = 0.6 + 0.4 * hash(floor(uv * 80.0) + floor(t * 12.0));
-      acc += fc * ring * (0.5 + rays * 2.6) * fade * sp;
-      acc += fc * smoothstep(rad, 0.0, r) * 0.12 * fade * fade;
+      float rad = max(lt * 0.3 * dep * (1.0 - 0.22 * lt), 0.001);
+      float rays = pow(0.5 + 0.5 * cos(a * 20.0 + hash(seed) * 6.28), 24.0);
+      float ring = smoothstep(0.025, 0.0, abs(r - rad)) + 0.4 * smoothstep(0.1, 0.0, abs(r - rad)) * step(r, rad);
+      float trail = smoothstep(rad, rad * 0.4, r) * step(r, rad) * rays * 0.6;
+      float fade = pow(max(0.0, 1.0 - lt / period * 1.05), 1.5);
+      float tw = 0.55 + 0.45 * hash(floor(uv * 90.0) + floor(t * 14.0));
+      acc += fc * (ring * (0.4 + rays * 3.0) + trail) * fade * tw * dep;
+      acc += fc * smoothstep(0.12, 0.0, r) * smoothstep(0.35, 0.0, lt) * 0.8 * dep;
+      acc += fc * smoothstep(rad * 1.4, 0.0, r) * 0.06 * fade;
     }
     col = acc;
   } else if (uEffect == 19) {
-    // Candles
-    vec3 acc = vec3(0.02, 0.01, 0.0);
+    // Candles - shaded 3D blue candles with silver spirals, real flames with blue base
+    vec3 acc = navy(uv);
     float n = 5.0;
     float idx = floor(uv.x * n);
     float lx = (uv.x - (idx + 0.5) / n) * n;
-    float bodyM = step(abs(lx), 0.12) * step(0.58, uv.y);
-    vec3 bc = hsv(fract(idx * 0.21 + 0.55), 0.45, 0.95);
-    float stripe = step(0.5, fract(uv.y * 12.0 + lx * 3.0));
-    acc = mix(acc, mix(bc, vec3(1.0), stripe * 0.5), bodyM);
-    acc = mix(acc, vec3(0.1), step(abs(lx), 0.015) * step(0.53, uv.y) * step(uv.y, 0.58));
-    float fl = 0.85 + 0.15 * sin(t * 13.0 + idx * 2.1) + 0.08 * sin(t * 29.0 + idx);
+    float w = 0.12;
+    float inBody = step(abs(lx), w) * step(0.58, uv.y) * step(uv.y, 0.93);
+    float nx = clamp(lx / w, -1.0, 1.0);
+    float cyl = sqrt(1.0 - nx * nx);
+    float stripe = smoothstep(0.45, 0.55, fract(uv.y * 10.0 + lx * 2.5));
+    vec3 bodyC = mix(vec3(0.04, 0.2, 0.85), vec3(0.75, 0.85, 1.0), stripe * 0.7);
+    vec3 shaded = bodyC * (0.25 + 0.85 * cyl) + vec3(1.0) * pow(max(0.0, 1.0 - abs(nx + 0.45) * 4.0), 3.0) * 0.5;
+    acc = mix(acc, shaded, inBody);
+    float plate = step(0.93, uv.y) * step(uv.y, 0.97);
+    acc = mix(acc, vec3(0.45, 0.55, 0.72) * (0.6 + 0.4 * sin(uv.x * 3.14159)), plate);
+    acc += vec3(0.6, 0.75, 1.0) * smoothstep(0.004, 0.0, abs(uv.y - 0.93)) * 0.8;
+    acc = mix(acc, vec3(0.05), step(abs(lx), 0.015) * step(0.53, uv.y) * step(uv.y, 0.58));
+    float fl = 0.88 + 0.12 * sin(t * 13.0 + idx * 2.1) + 0.06 * sin(t * 31.0 + idx);
     vec2 fp = vec2(lx + 0.04 * sin(t * 7.0 + idx * 3.0) * clamp((0.53 - uv.y) * 8.0, 0.0, 1.0), uv.y - 0.47);
-    float e = length(fp / vec2(0.09, 0.11 * fl));
-    float flame = smoothstep(1.0, 0.6, e);
-    float core = smoothstep(0.6, 0.0, e);
-    float glow = exp(-length(vec2(lx * 0.4, uv.y - 0.47)) * 5.0) * 0.45 * fl;
-    acc += vec3(1.0, 0.55, 0.15) * glow;
-    acc = mix(acc, vec3(1.0, 0.6, 0.15), flame);
-    acc = mix(acc, vec3(1.0, 0.95, 0.7), core * flame);
+    float e = length(fp / vec2(0.085, 0.11 * fl));
+    float flame = smoothstep(1.0, 0.55, e);
+    float core = smoothstep(0.65, 0.0, e);
+    float baseBlue = smoothstep(0.0, 0.07, uv.y - 0.47);
+    vec3 fcol = mix(vec3(1.0, 0.82, 0.45), vec3(0.3, 0.55, 1.0), baseBlue * 0.9);
+    float glow = exp(-length(vec2(lx * 0.35, uv.y - 0.47)) * 4.5) * 0.5 * fl;
+    acc += vec3(0.25, 0.45, 1.0) * glow * 0.6 + vec3(1.0, 0.8, 0.5) * glow * 0.2;
+    acc = mix(acc, fcol, flame);
+    acc = mix(acc, vec3(1.0, 0.98, 0.92), core * flame);
     col = acc;
   } else if (uEffect == 20) {
-    // Party lights
-    vec3 acc = vec3(0.0);
+    // Party lights - blue bokeh with depth of field, sweeping beams, bulb string
+    vec3 acc = navy(uv);
     for (int i = 0; i < 3; i++) {
       float fi = float(i);
-      vec2 cc = vec2(0.5 + 0.4 * sin(t * (0.5 + fi * 0.2) + fi * 2.0), 0.55 + 0.35 * cos(t * (0.6 + fi * 0.15) + fi));
-      acc += hsv(fract(fi * 0.33 + t * 0.05), 0.8, 1.0) * smoothstep(0.38, 0.0, length(uv - cc)) * 0.55;
+      vec2 o = vec2(0.2 + 0.3 * fi, -0.1);
+      float ang = 1.5708 + 0.5 * sin(t * (0.4 + fi * 0.13) + fi * 2.0);
+      vec2 dir = vec2(cos(ang), sin(ang));
+      vec2 v = uv - o;
+      float along = dot(v, dir);
+      float perp = abs(dir.x * v.y - dir.y * v.x);
+      acc += vec3(0.15, 0.4, 1.0) * smoothstep(0.02 + along * 0.12, 0.0, perp) * step(0.0, along) * exp(-along * 1.2) * 0.5;
+    }
+    for (int i = 0; i < 18; i++) {
+      float fi = float(i);
+      float h = hash(vec2(fi, 7.7));
+      float dep = hash(vec2(fi, 3.3));
+      vec2 c2 = vec2(fract(h * 9.1 + sin(t * 0.2 + fi) * 0.04), fract(hash(vec2(fi, 1.9)) + t * 0.015 * (dep + 0.3)));
+      float r = 0.03 + 0.09 * dep;
+      float dd = length(uv - c2) / r;
+      float disc = smoothstep(1.0, 0.85, dd) * (0.35 + 0.65 * smoothstep(0.6, 1.0, dd));
+      vec3 bc = mix(vec3(0.15, 0.4, 1.0), vec3(0.6, 0.85, 1.0), hash(vec2(fi, 5.5)));
+      acc += bc * disc * (0.18 + 0.25 * (1.0 - dep)) * (0.6 + 0.4 * sin(t * (1.0 + h * 2.0) + fi));
     }
     float wy = 0.10 + 0.06 * sin(uv.x * 3.14159);
-    acc = mix(acc, vec3(0.3), smoothstep(0.004, 0.0, abs(uv.y - wy)));
-    float n = 12.0;
-    float bi = floor(uv.x * n);
-    float bx = (bi + 0.5) / n;
-    vec2 d = uv - vec2(bx, 0.10 + 0.06 * sin(bx * 3.14159) + 0.035);
+    acc = mix(acc, vec3(0.35, 0.4, 0.5), smoothstep(0.004, 0.0, abs(uv.y - wy)));
+    float bn = 12.0;
+    float bi = floor(uv.x * bn);
+    float bx = (bi + 0.5) / bn;
+    vec2 bd = uv - vec2(bx, 0.10 + 0.06 * sin(bx * 3.14159) + 0.035);
     float on = 0.3 + 0.7 * step(0.5, fract(bi / 3.0 - t * 1.2));
-    vec3 lc = hsv(fract(bi * 0.17), 0.85, 1.0);
-    acc += lc * on * (smoothstep(0.026, 0.018, length(d)) * 1.3 + smoothstep(0.042, 0.0, length(d)) * 0.5);
+    vec3 lc = mod(bi, 2.0) < 1.0 ? vec3(0.3, 0.6, 1.0) : vec3(0.85, 0.93, 1.0);
+    acc += lc * on * (smoothstep(0.026, 0.018, length(bd)) * 1.3 + smoothstep(0.042, 0.0, length(bd)) * 0.5);
     col = acc;
   } else if (uEffect == 21) {
-    // Gift wrap
-    float st = step(0.5, fract((uv.x + uv.y) * 8.0 - t * 0.2));
-    vec3 base = mix(c * 0.5, c, st);
-    float rib = max(step(abs(uv.x - 0.5), 0.06), step(abs(uv.y - 0.5), 0.06));
-    vec3 rc = vec3(1.0, 0.85, 0.3) * (0.8 + 0.2 * sin((uv.x + uv.y) * 40.0 + t * 3.0));
-    col = mix(base, rc, rib);
-    vec2 g = floor(uv * vec2(30.0, 20.0));
-    float h = hash(g);
-    col += vec3(1.0) * pow(0.5 + 0.5 * sin(t * 4.0 + h * 6.28), 30.0) * step(0.85, h);
+    // Gift wrap - navy satin, diamond emboss, 3D silver ribbon and knot, light sweep
+    float wv = sin((uv.x + uv.y) * 8.0 * 6.2831);
+    vec3 base = vec3(0.02, 0.1, 0.45) * (0.75 + 0.25 * wv) + vec3(0.1, 0.3, 0.9) * pow(max(wv, 0.0), 8.0) * 0.4;
+    vec2 g = fract(uv * vec2(10.0, 7.0)) - 0.5;
+    base += vec3(0.3, 0.55, 1.0) * smoothstep(0.08, 0.0, abs(abs(g.x) + abs(g.y) - 0.18)) * 0.25;
+    float rx = (uv.x - 0.5) / 0.065;
+    float ry = (uv.y - 0.5) / 0.065;
+    float sx = sqrt(max(0.0, 1.0 - rx * rx));
+    float sy = sqrt(max(0.0, 1.0 - ry * ry));
+    vec3 silver = vec3(0.72, 0.8, 0.92);
+    vec3 c2 = base;
+    c2 = mix(c2, silver * (0.35 + 0.75 * sy) + vec3(1.0) * pow(sy, 20.0) * 0.6, step(abs(ry), 1.0));
+    c2 = mix(c2, silver * (0.35 + 0.75 * sx) + vec3(1.0) * pow(sx, 20.0) * 0.6, step(abs(rx), 1.0) * (1.0 - step(abs(ry), 1.0)));
+    vec2 kd = (uv - 0.5) / 0.09;
+    float kr = dot(kd, kd);
+    if (kr < 1.0) {
+      vec3 kn = vec3(kd, sqrt(1.0 - kr));
+      float df = max(dot(kn, normalize(vec3(-0.4, -0.6, 0.7))), 0.0);
+      c2 = silver * (0.3 + 0.8 * df) + vec3(1.0) * pow(df, 30.0) * 0.8;
+    }
+    c2 += vec3(0.6, 0.8, 1.0) * smoothstep(0.06, 0.0, abs((uv.x - uv.y * 0.5) - (fract(t * 0.15) * 2.0 - 0.5))) * 0.35;
+    col = c2;
   }
   gl_FragColor = vec4(col, uOpacity);
 }
@@ -258,6 +319,7 @@ void main() {
 """
 
     /** Text (alpha mask) with a glow. uEffect 0 = chosen color, 1 = rainbow. */
+    /** Text (alpha mask). uEffect 0 = chosen color with glow, 1 = 3D blue chrome with depth. */
     const val TEXT_FS = PRECISION + """
 varying vec3 vTex;
 uniform sampler2D uTex;
@@ -265,10 +327,6 @@ uniform float uTime;
 uniform vec3 uColor;
 uniform float uOpacity;
 uniform int uEffect;
-vec3 hsv(float h, float s, float v) {
-  vec3 k = clamp(abs(mod(h * 6.0 + vec3(0.0, 4.0, 2.0), 6.0) - 3.0) - 1.0, 0.0, 1.0);
-  return v * mix(vec3(1.0), k, s);
-}
 void main() {
   vec2 uv = vTex.xy / vTex.z;
   float a = texture2D(uTex, uv).a;
@@ -278,10 +336,31 @@ void main() {
     g += texture2D(uTex, uv + vec2(cos(an) * 0.008, sin(an) * 0.02)).a;
   }
   g /= 8.0;
-  vec3 col = uEffect == 1 ? hsv(fract(uv.x * 0.6 - uTime * 0.25), 0.75, 1.0)
-                          : uColor * (0.8 + 0.2 * sin(uTime * 3.0));
-  float glow = g * (0.55 + 0.25 * sin(uTime * 2.0));
-  gl_FragColor = vec4(col * (a + (1.0 - a) * 0.8), max(a, glow) * uOpacity);
+  if (uEffect == 1) {
+    float ext = 0.0;
+    for (int i = 1; i < 10; i++) {
+      float fi = float(i);
+      ext = max(ext, texture2D(uTex, uv - vec2(0.0008, 0.0028) * fi).a * (1.0 - fi * 0.05));
+    }
+    float ax = texture2D(uTex, uv + vec2(0.002, 0.0)).a - texture2D(uTex, uv - vec2(0.002, 0.0)).a;
+    float ay = texture2D(uTex, uv + vec2(0.0, 0.006)).a - texture2D(uTex, uv - vec2(0.0, 0.006)).a;
+    vec3 n = normalize(vec3(-ax * 1.6, -ay * 1.6, 1.0));
+    float dif = max(dot(n, normalize(vec3(-0.5, -0.7, 0.6))), 0.0);
+    float band = 0.5 + 0.5 * sin(uv.y * 18.0);
+    vec3 face = mix(vec3(0.92, 0.97, 1.0), vec3(0.3, 0.6, 1.0), band * 0.75);
+    face *= 0.7 + 0.5 * dif;
+    face += vec3(1.0) * smoothstep(0.05, 0.0, abs(uv.x + uv.y * 0.4 - fract(uTime * 0.18) * 2.2 + 0.3)) * 0.6;
+    vec3 side = mix(vec3(0.02, 0.1, 0.45), vec3(0.1, 0.35, 1.0), ext);
+    float body = max(a, ext * 0.97);
+    vec3 col = mix(side, face, a);
+    float glow = g * (0.5 + 0.2 * sin(uTime * 2.0));
+    vec3 outc = mix(vec3(0.15, 0.45, 1.0), col, body);
+    gl_FragColor = vec4(outc, max(body, glow) * uOpacity);
+  } else {
+    vec3 col = uColor * (0.8 + 0.2 * sin(uTime * 3.0));
+    float glow = g * (0.55 + 0.25 * sin(uTime * 2.0));
+    gl_FragColor = vec4(col * (a + (1.0 - a) * 0.8), max(a, glow) * uOpacity);
+  }
 }
 """
 
