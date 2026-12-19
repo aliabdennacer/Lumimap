@@ -1,0 +1,482 @@
+package com.ali.lumimap
+
+import android.app.Activity
+import android.app.AlertDialog
+import android.content.ActivityNotFoundException
+import android.content.Context
+import android.content.Intent
+import android.graphics.Color
+import android.net.Uri
+import android.opengl.GLSurfaceView
+import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.provider.OpenableColumns
+import android.view.Gravity
+import android.view.KeyEvent
+import android.view.View
+import android.view.WindowManager
+import android.widget.FrameLayout
+import android.widget.TextView
+import android.widget.Toast
+import org.json.JSONObject
+import java.io.File
+import java.net.Inet4Address
+import java.net.NetworkInterface
+import kotlin.concurrent.thread
+
+class MainActivity : Activity() {
+
+    private lateinit var glView: GLSurfaceView
+    private lateinit var hud: TextView
+    private val renderer = MapRenderer()
+    private lateinit var server: RemoteServer
+    private val handler = Handler(Looper.getMainLooper())
+    private val prefs by lazy { getSharedPreferences("lumimap", Context.MODE_PRIVATE) }
+    private var savedRevision = -1L
+    private var hintUntil = 0L
+    private var okLongPressed = false
+
+    companion object {
+        private const val REQ_IMAGE = 11
+        private const val REQ_VIDEO = 12
+        private const val SLOTS = 4
+        private val COLORS = listOf(
+            "Cyan" to 0x00E5FF, "White" to 0xFFFFFF, "Warm white" to 0xFFD9A0, "Red" to 0xFF2030,
+            "Orange" to 0xFF7A00, "Yellow" to 0xFFE600, "Green" to 0x20FF50, "Teal" to 0x00C9A7,
+            "Blue" to 0x2060FF, "Purple" to 0x9B30FF, "Pink" to 0xFF3CAC, "Qatar maroon" to 0x8A1538
+        )
+    }
+
+    // ---------------- lifecycle ----------------
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        Scene.mediaDir = File(getExternalFilesDir(null) ?: filesDir, "media").apply { mkdirs() }
+        loadAutosave()
+
+        glView = GLSurfaceView(this).apply {
+            setEGLContextClientVersion(2)
+            preserveEGLContextOnPause = true
+            setRenderer(renderer)
+            renderMode = GLSurfaceView.RENDERMODE_CONTINUOUSLY
+        }
+        hud = TextView(this).apply {
+            setTextColor(Color.WHITE)
+            textSize = 15f
+            setBackgroundColor(0xC0000000.toInt())
+            setPadding(28, 18, 28, 18)
+            visibility = View.GONE
+        }
+        val root = FrameLayout(this)
+        root.setBackgroundColor(Color.BLACK)
+        root.addView(glView)
+        root.addView(hud, FrameLayout.LayoutParams(
+            FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT,
+            Gravity.TOP or Gravity.START
+        ).apply { setMargins(40, 40, 40, 40) })
+        setContentView(root)
+
+        server = RemoteServer(this)
+        server.start()
+        hintUntil = System.currentTimeMillis() + 12000
+        handler.post(tick)
+    }
+
+    override fun onResume() { super.onResume(); glView.onResume(); hideSystemUi() }
+
+    override fun onPause() {
+        saveAutosave()
+        glView.queueEvent { renderer.releaseMedia() }
+        glView.onPause()
+        super.onPause()
+    }
+
+    override fun onDestroy() {
+        handler.removeCallbacksAndMessages(null)
+        server.stop()
+        super.onDestroy()
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) hideSystemUi()
+    }
+
+    @Suppress("DEPRECATION")
+    private fun hideSystemUi() {
+        window.decorView.systemUiVisibility = (View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
+                or View.SYSTEM_UI_FLAG_FULLSCREEN or View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
+                or View.SYSTEM_UI_FLAG_LAYOUT_STABLE or View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
+                or View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION)
+    }
+
+    private val tick = object : Runnable {
+        override fun run() {
+            updateHud()
+            if (Scene.revision != savedRevision) saveAutosave()
+            handler.postDelayed(this, 300)
+        }
+    }
+
+    // ---------------- HUD ----------------
+
+    private fun updateHud() {
+        val text: String? = synchronized(Scene.lock) {
+            val s = Scene.selectedSurface()
+            when {
+                Scene.editing && s != null ->
+                    "EDIT  •  Surface ${Scene.selected + 1}/${Scene.surfaces.size}  •  ${CORNER_NAMES[Scene.corner]}\n" +
+                    "◀ ▲ ▼ ▶ move (hold = faster)   OK: next corner   Hold OK: menu   BACK: done"
+                Scene.editing -> "No surfaces yet. Hold OK → Add surface"
+                System.currentTimeMillis() < hintUntil ->
+                    "LumiMap  •  OK: menu   ◀ ▶: change visual   ▲ ▼: pick surface\n" +
+                    "Phone remote: ${remoteUrl()}"
+                else -> null
+            }
+        }
+        if (text == null) hud.visibility = View.GONE
+        else { hud.text = text; hud.visibility = View.VISIBLE }
+    }
+
+    private fun toast(msg: String) = runOnUiThread { Toast.makeText(this, msg, Toast.LENGTH_SHORT).show() }
+
+    fun remoteUrl(): String = "http://${localIp() ?: "<projector-ip>"}:${server.port}"
+
+    private fun localIp(): String? = try {
+        NetworkInterface.getNetworkInterfaces().toList()
+            .filter { it.isUp && !it.isLoopback }
+            .flatMap { it.inetAddresses.toList() }
+            .firstOrNull { it is Inet4Address && it.isSiteLocalAddress }
+            ?.hostAddress
+    } catch (e: Exception) { null }
+
+    // ---------------- remote control keys ----------------
+
+    private fun isOk(k: Int) = k == KeyEvent.KEYCODE_DPAD_CENTER || k == KeyEvent.KEYCODE_ENTER ||
+            k == KeyEvent.KEYCODE_NUMPAD_ENTER || k == KeyEvent.KEYCODE_BUTTON_A
+
+    private fun stepPx(repeat: Int): Float = when {
+        repeat == 0 -> 1f
+        repeat < 8 -> 2f
+        repeat < 25 -> 6f
+        else -> 16f
+    }
+
+    override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
+        if (isOk(keyCode) || keyCode == KeyEvent.KEYCODE_BACK) {
+            if (event.repeatCount == 0) { event.startTracking(); if (isOk(keyCode)) okLongPressed = false }
+            return true
+        }
+        if (keyCode == KeyEvent.KEYCODE_MENU || keyCode == KeyEvent.KEYCODE_SETTINGS) { showMainMenu(); return true }
+
+        val editing = synchronized(Scene.lock) { Scene.editing }
+        if (editing) {
+            val st = stepPx(event.repeatCount)
+            val dx = st / glView.width.coerceAtLeast(1)
+            val dy = st / glView.height.coerceAtLeast(1)
+            val moved = when (keyCode) {
+                KeyEvent.KEYCODE_DPAD_LEFT -> nudge(-dx, 0f)
+                KeyEvent.KEYCODE_DPAD_RIGHT -> nudge(dx, 0f)
+                KeyEvent.KEYCODE_DPAD_UP -> nudge(0f, -dy)
+                KeyEvent.KEYCODE_DPAD_DOWN -> nudge(0f, dy)
+                else -> false
+            }
+            if (moved) return true
+        } else if (event.repeatCount == 0) {
+            when (keyCode) {
+                KeyEvent.KEYCODE_DPAD_LEFT -> { stepVisual(-1); return true }
+                KeyEvent.KEYCODE_DPAD_RIGHT -> { stepVisual(1); return true }
+                KeyEvent.KEYCODE_DPAD_UP -> { stepSurface(-1); return true }
+                KeyEvent.KEYCODE_DPAD_DOWN -> { stepSurface(1); return true }
+                KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE -> { toggleBlackout(); return true }
+            }
+        }
+        return super.onKeyDown(keyCode, event)
+    }
+
+    override fun onKeyLongPress(keyCode: Int, event: KeyEvent): Boolean {
+        if (isOk(keyCode)) { okLongPressed = true; showMainMenu(); return true }
+        return super.onKeyLongPress(keyCode, event)
+    }
+
+    override fun onKeyUp(keyCode: Int, event: KeyEvent): Boolean {
+        if (isOk(keyCode)) {
+            if (event.isTracking && !event.isCanceled && !okLongPressed) {
+                val editing = synchronized(Scene.lock) { Scene.editing }
+                if (editing) nextCorner() else showMainMenu()
+            }
+            okLongPressed = false
+            return true
+        }
+        if (keyCode == KeyEvent.KEYCODE_BACK) {
+            if (event.isTracking && !event.isCanceled) {
+                val editing = synchronized(Scene.lock) { Scene.editing }
+                if (editing) setEditing(false) else confirmExit()
+            }
+            return true
+        }
+        return super.onKeyUp(keyCode, event)
+    }
+
+    private fun nudge(dx: Float, dy: Float): Boolean = synchronized(Scene.lock) {
+        val s = Scene.selectedSurface() ?: return@synchronized false
+        Scene.nudge(s, Scene.corner, dx, dy)
+        true
+    }
+
+    private fun nextCorner() = synchronized(Scene.lock) {
+        Scene.corner = (Scene.corner + 1) % 5
+        Scene.changed()
+    }
+
+    private fun stepVisual(dir: Int) {
+        val name = synchronized(Scene.lock) {
+            val s = Scene.selectedSurface() ?: return
+            val n = Effects.names.size
+            s.type = ContentType.EFFECT
+            s.effect = ((s.effect + dir) % n + n) % n
+            Scene.changed()
+            Effects.names[s.effect]
+        }
+        toast(name)
+    }
+
+    private fun stepSurface(dir: Int) {
+        val msg = synchronized(Scene.lock) {
+            val n = Scene.surfaces.size
+            if (n == 0) return
+            Scene.selected = ((Scene.selected + dir) % n + n) % n
+            Scene.changed()
+            "Surface ${Scene.selected + 1}/$n: ${Scene.surfaces[Scene.selected].label()}"
+        }
+        toast(msg)
+    }
+
+    private fun setEditing(on: Boolean) = synchronized(Scene.lock) {
+        Scene.editing = on
+        if (on) Scene.corner = 0
+        Scene.changed()
+    }
+
+    private fun toggleBlackout() {
+        val on = synchronized(Scene.lock) { Scene.blackout = !Scene.blackout; Scene.changed(); Scene.blackout }
+        toast(if (on) "Blackout" else "Lights on")
+    }
+
+    // ---------------- menus ----------------
+
+    private fun menu(title: String, items: List<Pair<String, () -> Unit>>) {
+        val labels = items.map { it.first }.toTypedArray()
+        val d = AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+            .setTitle(title)
+            .setItems(labels) { _, which -> items[which].second() }
+            .create()
+        d.setOnDismissListener { hideSystemUi() }
+        d.show()
+    }
+
+    private fun onOff(b: Boolean) = if (b) "ON" else "OFF"
+
+    fun showMainMenu() {
+        val items = ArrayList<Pair<String, () -> Unit>>()
+        synchronized(Scene.lock) {
+            val s = Scene.selectedSurface()
+            if (Scene.editing) items.add("✔  Done editing" to { setEditing(false) })
+            else if (s != null) items.add("✏  Edit corners of surface ${Scene.selected + 1}" to { setEditing(true) })
+            if (s != null) items.add("▣  Surface ${Scene.selected + 1}/${Scene.surfaces.size}: ${s.label()}  ›" to { showSurfaceMenu() })
+            items.add("＋  Add surface" to { synchronized(Scene.lock) { Scene.add() }; setEditing(true); Unit })
+            if (Scene.surfaces.size > 1) items.add("⇄  Select next surface" to { stepSurface(1) })
+            items.add("✦  Auto show: ${onOff(Scene.autoShow)}" to {
+                synchronized(Scene.lock) { Scene.autoShow = !Scene.autoShow; Scene.changed() }
+            })
+            items.add("▦  Alignment grid on all: ${onOff(Scene.gridAll)}" to {
+                synchronized(Scene.lock) { Scene.gridAll = !Scene.gridAll; Scene.changed() }
+            })
+            items.add("■  Blackout: ${onOff(Scene.blackout)}" to { toggleBlackout() })
+            items.add("♪  Video sound: ${onOff(Scene.videoSound)}" to {
+                synchronized(Scene.lock) { Scene.videoSound = !Scene.videoSound; Scene.changed() }
+            })
+            items.add("💾  Scenes (save / load)  ›" to { showScenesMenu() })
+            items.add("📱  Phone remote: ${remoteUrl()}" to { showRemoteInfo() })
+            items.add("⏻  Exit" to { confirmExit() })
+        }
+        menu("LumiMap", items)
+    }
+
+    private fun showSurfaceMenu() {
+        val items = ArrayList<Pair<String, () -> Unit>>()
+        synchronized(Scene.lock) {
+            val s = Scene.selectedSurface() ?: return
+            items.add("✦  Visual: ${s.label()}  ›" to { showEffectMenu() })
+            items.add("🎨  Color  ›" to { showColorMenu() })
+            items.add("⏩  Speed: ${"%.2f".format(s.speed)}x  ›" to { showSpeedMenu() })
+            items.add("☀  Brightness: ${(s.opacity * 100).toInt()}%  ›" to { showOpacityMenu() })
+            items.add("🖼  Use an image  ›" to { showMediaMenu(ContentType.IMAGE) })
+            items.add("🎬  Use a video  ›" to { showMediaMenu(ContentType.VIDEO) })
+            items.add("✏  Edit corners" to { setEditing(true) })
+            items.add("⧉  Duplicate surface" to { synchronized(Scene.lock) { Scene.selectedSurface()?.let { Scene.duplicate(it) } }; Unit })
+            items.add("⟲  Reset shape to rectangle" to { synchronized(Scene.lock) { Scene.selectedSurface()?.resetRect(); Scene.changed() } })
+            items.add((if (s.visible) "◌  Hide surface" else "●  Show surface") to {
+                synchronized(Scene.lock) { Scene.selectedSurface()?.let { it.visible = !it.visible }; Scene.changed() }
+            })
+            items.add("✖  Delete surface" to {
+                menu("Delete this surface?", listOf(
+                    "Delete" to { synchronized(Scene.lock) { Scene.selectedSurface()?.let { Scene.remove(it) } }; Unit },
+                    "Cancel" to {}
+                ))
+            })
+        }
+        menu("Surface ${Scene.selected + 1}", items)
+    }
+
+    private fun showEffectMenu() {
+        menu("Visual", Effects.names.mapIndexed { i, n ->
+            n to {
+                synchronized(Scene.lock) {
+                    Scene.selectedSurface()?.let { it.type = ContentType.EFFECT; it.effect = i }
+                    Scene.changed()
+                }
+            }
+        })
+    }
+
+    private fun showColorMenu() {
+        menu("Color", COLORS.map { (n, c) ->
+            n to { synchronized(Scene.lock) { Scene.selectedSurface()?.color = c; Scene.changed() } }
+        })
+    }
+
+    private fun showSpeedMenu() {
+        menu("Speed", listOf(0.1f, 0.25f, 0.5f, 1f, 1.5f, 2f, 3f, 5f).map { v ->
+            "${v}x" to { synchronized(Scene.lock) { Scene.selectedSurface()?.speed = v; Scene.changed() } }
+        })
+    }
+
+    private fun showOpacityMenu() {
+        menu("Brightness", listOf(100, 85, 70, 50, 35, 20).map { v ->
+            "$v%" to { synchronized(Scene.lock) { Scene.selectedSurface()?.opacity = v / 100f; Scene.changed() } }
+        })
+    }
+
+    private fun showMediaMenu(kind: ContentType) {
+        val files = Media.files().filter { Media.typeOf(it) == kind }
+        val items = ArrayList<Pair<String, () -> Unit>>()
+        items.add("📂  Browse this projector / USB…" to { browseDevice(kind) })
+        items.add("📱  Upload from phone…" to { showRemoteInfo() })
+        files.forEach { f -> items.add(f to { synchronized(Scene.lock) { Media.assign(null, f) }; Unit }) }
+        menu(if (kind == ContentType.VIDEO) "Video" else "Image", items)
+    }
+
+    private fun showScenesMenu() {
+        val items = ArrayList<Pair<String, () -> Unit>>()
+        for (i in 1..SLOTS) {
+            val has = prefs.contains("slot$i")
+            items.add("Save to scene $i${if (has) "  (replace)" else ""}" to { saveSlot(i); toast("Saved scene $i") })
+            if (has) items.add("Load scene $i" to { if (loadSlot(i)) toast("Loaded scene $i") })
+        }
+        menu("Scenes", items)
+    }
+
+    private fun showRemoteInfo() {
+        AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+            .setTitle("Phone remote")
+            .setMessage("On a phone connected to the same Wi-Fi, open:\n\n${remoteUrl()}\n\n" +
+                    "Drag corners with your finger, pick visuals and upload your own videos and images.")
+            .setPositiveButton("OK", null)
+            .show()
+            .setOnDismissListener { hideSystemUi() }
+    }
+
+    private fun confirmExit() {
+        menu("Exit LumiMap?", listOf("Exit" to { finish() }, "Cancel" to {}))
+    }
+
+    // ---------------- media import from the projector ----------------
+
+    private fun browseDevice(kind: ContentType) {
+        val type = if (kind == ContentType.VIDEO) "video/*" else "image/*"
+        val req = if (kind == ContentType.VIDEO) REQ_VIDEO else REQ_IMAGE
+        val open = Intent(Intent.ACTION_OPEN_DOCUMENT).apply { addCategory(Intent.CATEGORY_OPENABLE); this.type = type }
+        val get = Intent(Intent.ACTION_GET_CONTENT).apply { addCategory(Intent.CATEGORY_OPENABLE); this.type = type }
+        try { startActivityForResult(open, req); return } catch (_: ActivityNotFoundException) {}
+        try { startActivityForResult(get, req); return } catch (_: ActivityNotFoundException) {}
+        AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+            .setTitle("No file browser")
+            .setMessage("This projector has no file picker. Upload from your phone instead:\n\n${remoteUrl()}")
+            .setPositiveButton("OK", null).show()
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        val uri = data?.data ?: return
+        if (resultCode != RESULT_OK || (requestCode != REQ_IMAGE && requestCode != REQ_VIDEO)) return
+        toast("Importing…")
+        thread {
+            try {
+                val name = Media.safeName(displayName(uri)).let { n ->
+                    if (Media.typeOf(n) != null) n else n + if (requestCode == REQ_VIDEO) ".mp4" else ".jpg"
+                }
+                contentResolver.openInputStream(uri)?.use { inp ->
+                    File(Scene.mediaDir, name).outputStream().use { inp.copyTo(it, 1 shl 16) }
+                }
+                synchronized(Scene.lock) { Media.assign(null, name) }
+                toast("Added $name")
+            } catch (e: Exception) {
+                toast("Import failed: ${e.message}")
+            }
+        }
+    }
+
+    private fun displayName(uri: Uri): String? = try {
+        contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+            if (c.moveToFirst()) c.getString(0) else null
+        }
+    } catch (e: Exception) { null }
+
+    /** Called by the phone remote after an upload. */
+    fun onMediaUploaded(surfaceId: Int?, name: String) {
+        synchronized(Scene.lock) { Media.assign(surfaceId, name) }
+        toast("Received $name")
+    }
+
+    // ---------------- saving ----------------
+
+    private fun loadAutosave() {
+        val raw = prefs.getString("autosave", null)
+        synchronized(Scene.lock) {
+            if (raw != null) try { Scene.loadJson(JSONObject(raw)) } catch (_: Exception) {}
+            if (Scene.surfaces.isEmpty()) {
+                val s = Scene.add()
+                s.effect = Effects.GRID
+                s.pts[0] = 0.15f; s.pts[1] = 0.15f; s.pts[2] = 0.85f; s.pts[3] = 0.15f
+                s.pts[4] = 0.85f; s.pts[5] = 0.85f; s.pts[6] = 0.15f; s.pts[7] = 0.85f
+            }
+            Scene.editing = false
+            savedRevision = Scene.revision
+        }
+    }
+
+    private fun saveAutosave() {
+        val (json, rev) = synchronized(Scene.lock) { Scene.toJson().toString() to Scene.revision }
+        prefs.edit().putString("autosave", json).apply()
+        savedRevision = rev
+    }
+
+    fun saveSlot(i: Int) {
+        val json = synchronized(Scene.lock) { Scene.toJson().toString() }
+        prefs.edit().putString("slot$i", json).apply()
+    }
+
+    fun loadSlot(i: Int): Boolean {
+        val raw = prefs.getString("slot$i", null) ?: return false
+        return try {
+            synchronized(Scene.lock) { val ed = Scene.editing; Scene.loadJson(JSONObject(raw)); Scene.editing = ed }
+            true
+        } catch (e: Exception) { false }
+    }
+
+    fun slotInfo(): List<Boolean> = (1..SLOTS).map { prefs.contains("slot$it") }
+}

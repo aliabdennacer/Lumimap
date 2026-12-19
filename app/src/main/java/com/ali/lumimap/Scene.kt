@@ -1,0 +1,203 @@
+package com.ali.lumimap
+
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
+
+enum class ContentType { EFFECT, IMAGE, VIDEO }
+
+object Effects {
+    val names = listOf(
+        "Solid color", "Rainbow flow", "Plasma", "Pulse", "Scan line", "Neon edges",
+        "Waves", "Fire", "Checker flip", "Alignment grid", "Strobe", "Sparkle",
+        "Radial burst", "Fill up", "Digital rain", "Color cycle"
+    )
+    const val GRID = 9
+    /** Effects used by Auto show (no grid, strobe or plain color). */
+    val auto = intArrayOf(1, 2, 3, 4, 5, 6, 7, 8, 11, 12, 13, 14, 15)
+}
+
+val CORNER_NAMES = listOf("Top-left", "Top-right", "Bottom-right", "Bottom-left", "Whole surface")
+
+fun parseColor(s: String): Int = try {
+    s.trim().removePrefix("#").toLong(16).toInt() and 0xFFFFFF
+} catch (e: Exception) { 0x00E5FF }
+
+fun colorHex(c: Int): String = String.format("#%06x", c and 0xFFFFFF)
+
+/** One mapped surface: 4 corner pins in normalized screen space (0..1, y down) TL, TR, BR, BL. */
+class Surface(var id: Int) {
+    val pts = floatArrayOf(0.25f, 0.25f, 0.75f, 0.25f, 0.75f, 0.75f, 0.25f, 0.75f)
+    var type = ContentType.EFFECT
+    var effect = 1
+    var media: String? = null
+    var color = 0x00E5FF
+    var speed = 1f
+    var opacity = 1f
+    var visible = true
+    var phase = 0f // animation clock, not saved
+
+    fun resetRect() {
+        val r = floatArrayOf(0.25f, 0.25f, 0.75f, 0.25f, 0.75f, 0.75f, 0.25f, 0.75f)
+        r.copyInto(pts)
+    }
+
+    fun copyFrom(o: Surface) {
+        o.pts.copyInto(pts)
+        type = o.type; effect = o.effect; media = o.media; color = o.color
+        speed = o.speed; opacity = o.opacity; visible = o.visible
+    }
+
+    fun label(): String = when (type) {
+        ContentType.EFFECT -> Effects.names.getOrElse(effect) { "Visual" }
+        ContentType.IMAGE -> "Image: ${media ?: "-"}"
+        ContentType.VIDEO -> "Video: ${media ?: "-"}"
+    }
+
+    fun toJson(): JSONObject = JSONObject().apply {
+        put("id", id)
+        put("pts", JSONArray().apply { pts.forEach { put(it.toDouble()) } })
+        put("type", type.name)
+        put("effect", effect)
+        put("media", media ?: JSONObject.NULL)
+        put("color", colorHex(color))
+        put("speed", speed.toDouble())
+        put("opacity", opacity.toDouble())
+        put("visible", visible)
+        put("label", label())
+    }
+
+    companion object {
+        fun fromJson(o: JSONObject): Surface {
+            val s = Surface(o.getInt("id"))
+            val a = o.optJSONArray("pts")
+            if (a != null && a.length() == 8) for (i in 0 until 8) s.pts[i] = a.getDouble(i).toFloat()
+            s.type = try { ContentType.valueOf(o.optString("type", "EFFECT")) } catch (e: Exception) { ContentType.EFFECT }
+            s.effect = o.optInt("effect", 1).coerceIn(0, Effects.names.size - 1)
+            s.media = if (o.isNull("media")) null else o.optString("media", "").ifEmpty { null }
+            s.color = parseColor(o.optString("color", "#00e5ff"))
+            s.speed = o.optDouble("speed", 1.0).toFloat().coerceIn(0f, 10f)
+            s.opacity = o.optDouble("opacity", 1.0).toFloat().coerceIn(0f, 1f)
+            s.visible = o.optBoolean("visible", true)
+            if (s.type != ContentType.EFFECT && s.media == null) s.type = ContentType.EFFECT
+            return s
+        }
+    }
+}
+
+/** The whole show. Always touch it inside synchronized(Scene.lock). */
+object Scene {
+    val lock = Any()
+    val surfaces = ArrayList<Surface>()
+    var selected = 0
+    var corner = 0          // 0..3 = corner, 4 = whole surface
+    var editing = false
+    var blackout = false
+    var gridAll = false
+    var autoShow = false
+    var autoInterval = 8f
+    var videoSound = false
+    var nextId = 1
+    @Volatile var revision = 0L
+    var mediaDir: File = File(".")
+
+    fun changed() { revision++ }
+
+    fun selectedSurface(): Surface? = surfaces.getOrNull(selected)
+
+    fun byId(id: Int): Surface? = surfaces.firstOrNull { it.id == id }
+
+    fun add(): Surface {
+        val s = Surface(nextId++)
+        val off = (surfaces.size % 5) * 0.04f
+        for (i in 0 until 4) { s.pts[i * 2] += off; s.pts[i * 2 + 1] += off }
+        s.effect = Effects.auto[surfaces.size % Effects.auto.size]
+        surfaces.add(s)
+        selected = surfaces.size - 1
+        corner = 0
+        changed()
+        return s
+    }
+
+    fun duplicate(src: Surface): Surface {
+        val s = Surface(nextId++)
+        s.copyFrom(src)
+        for (i in 0 until 4) { s.pts[i * 2] += 0.03f; s.pts[i * 2 + 1] += 0.03f }
+        surfaces.add(s)
+        selected = surfaces.size - 1
+        changed()
+        return s
+    }
+
+    fun remove(s: Surface) {
+        surfaces.remove(s)
+        if (selected >= surfaces.size) selected = surfaces.size - 1
+        if (selected < 0) selected = 0
+        changed()
+    }
+
+    fun nudge(s: Surface, c: Int, dx: Float, dy: Float) {
+        if (c in 0..3) {
+            s.pts[c * 2] = (s.pts[c * 2] + dx).coerceIn(-0.5f, 1.5f)
+            s.pts[c * 2 + 1] = (s.pts[c * 2 + 1] + dy).coerceIn(-0.5f, 1.5f)
+        } else {
+            for (i in 0 until 4) {
+                s.pts[i * 2] = (s.pts[i * 2] + dx).coerceIn(-0.5f, 1.5f)
+                s.pts[i * 2 + 1] = (s.pts[i * 2 + 1] + dy).coerceIn(-0.5f, 1.5f)
+            }
+        }
+        changed()
+    }
+
+    fun toJson(): JSONObject = JSONObject().apply {
+        put("v", 1)
+        put("surfaces", JSONArray().apply { surfaces.forEach { put(it.toJson()) } })
+        put("autoShow", autoShow)
+        put("interval", autoInterval.toDouble())
+        put("sound", videoSound)
+    }
+
+    fun loadJson(o: JSONObject) {
+        surfaces.clear()
+        val arr = o.optJSONArray("surfaces") ?: JSONArray()
+        for (i in 0 until arr.length()) {
+            try { surfaces.add(Surface.fromJson(arr.getJSONObject(i))) } catch (_: Exception) {}
+        }
+        nextId = (surfaces.maxOfOrNull { it.id } ?: 0) + 1
+        selected = 0; corner = 0
+        autoShow = o.optBoolean("autoShow", false)
+        autoInterval = o.optDouble("interval", 8.0).toFloat().coerceIn(2f, 120f)
+        videoSound = o.optBoolean("sound", false)
+        changed()
+    }
+}
+
+object Media {
+    private val videoExt = setOf("mp4", "m4v", "mkv", "webm", "mov", "3gp", "ts")
+    private val imageExt = setOf("jpg", "jpeg", "png", "webp", "bmp", "gif")
+
+    fun typeOf(name: String): ContentType? {
+        val ext = name.substringAfterLast('.', "").lowercase()
+        return when (ext) { in videoExt -> ContentType.VIDEO; in imageExt -> ContentType.IMAGE; else -> null }
+    }
+
+    fun files(): List<String> = Scene.mediaDir.listFiles()
+        ?.filter { it.isFile && typeOf(it.name) != null }
+        ?.sortedByDescending { it.lastModified() }
+        ?.map { it.name } ?: emptyList()
+
+    fun safeName(raw: String?): String {
+        val n = (raw ?: "").substringAfterLast('/').replace(Regex("[^A-Za-z0-9._-]"), "_").trim('_', '.')
+        return n.ifEmpty { "media_${System.currentTimeMillis()}" }
+    }
+
+    /** Puts a media file on a surface (selected one when id is null). Call inside Scene.lock. */
+    fun assign(surfaceId: Int?, name: String): Boolean {
+        val s = (surfaceId?.let { Scene.byId(it) } ?: Scene.selectedSurface()) ?: Scene.add()
+        val t = typeOf(name) ?: return false
+        s.media = name
+        s.type = t
+        Scene.changed()
+        return true
+    }
+}

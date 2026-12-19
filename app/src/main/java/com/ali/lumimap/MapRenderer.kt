@@ -1,0 +1,391 @@
+package com.ali.lumimap
+
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.SurfaceTexture
+import android.media.MediaPlayer
+import android.opengl.GLES11Ext
+import android.opengl.GLES20
+import android.opengl.GLSurfaceView
+import android.opengl.GLUtils
+import android.opengl.Matrix
+import android.util.Log
+import android.view.Surface as AndroidSurface
+import java.io.File
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import java.nio.FloatBuffer
+import javax.microedition.khronos.egl.EGLConfig
+import javax.microedition.khronos.opengles.GL10
+import kotlin.math.abs
+import kotlin.math.hypot
+
+private const val TAG = "LumiMap"
+
+class MapRenderer : GLSurfaceView.Renderer {
+
+    private class Prog(val id: Int) {
+        val aPos = GLES20.glGetAttribLocation(id, "aPos")
+        val aTex = GLES20.glGetAttribLocation(id, "aTex")
+        val uTime = GLES20.glGetUniformLocation(id, "uTime")
+        val uColor = GLES20.glGetUniformLocation(id, "uColor")
+        val uOpacity = GLES20.glGetUniformLocation(id, "uOpacity")
+        val uEffect = GLES20.glGetUniformLocation(id, "uEffect")
+        val uTex = GLES20.glGetUniformLocation(id, "uTex")
+        val uSt = GLES20.glGetUniformLocation(id, "uSt")
+        val uCol = GLES20.glGetUniformLocation(id, "uCol")
+    }
+
+    private class ImageSlot(val name: String, val tex: Int)
+
+    private class VideoSlot(val name: String, file: File, sound: Boolean) {
+        val tex: Int
+        val st: SurfaceTexture
+        val matrix = FloatArray(16)
+        private val surface: AndroidSurface
+        private val player = MediaPlayer()
+        @Volatile private var frameReady = false
+        private var soundOn = sound
+
+        init {
+            val ids = IntArray(1)
+            GLES20.glGenTextures(1, ids, 0)
+            tex = ids[0]
+            GLES20.glBindTexture(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, tex)
+            GLES20.glTexParameteri(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, GLES20.GL_TEXTURE_MIN_FILTER, GLES20.GL_LINEAR)
+            GLES20.glTexParameteri(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, GLES20.GL_TEXTURE_MAG_FILTER, GLES20.GL_LINEAR)
+            GLES20.glTexParameteri(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, GLES20.GL_TEXTURE_WRAP_S, GLES20.GL_CLAMP_TO_EDGE)
+            GLES20.glTexParameteri(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, GLES20.GL_TEXTURE_WRAP_T, GLES20.GL_CLAMP_TO_EDGE)
+            st = SurfaceTexture(tex)
+            st.setOnFrameAvailableListener { frameReady = true }
+            surface = AndroidSurface(st)
+            Matrix.setIdentityM(matrix, 0)
+            try {
+                player.setDataSource(file.absolutePath)
+                player.setSurface(surface)
+                player.isLooping = true
+                val v = if (sound) 1f else 0f
+                player.setVolume(v, v)
+                player.setOnPreparedListener { it.start() }
+                player.setOnErrorListener { _, what, extra -> Log.e(TAG, "video error $what/$extra"); true }
+                player.prepareAsync()
+            } catch (e: Exception) {
+                Log.e(TAG, "cannot open video $name", e)
+            }
+        }
+
+        fun update() {
+            if (frameReady) {
+                frameReady = false
+                try { st.updateTexImage(); st.getTransformMatrix(matrix) } catch (e: Exception) { Log.w(TAG, "updateTexImage", e) }
+            }
+        }
+
+        fun setSound(on: Boolean) {
+            if (on == soundOn) return
+            soundOn = on
+            val v = if (on) 1f else 0f
+            try { player.setVolume(v, v) } catch (_: Exception) {}
+        }
+
+        fun release(deleteTex: Boolean) {
+            try { player.release() } catch (_: Exception) {}
+            try { surface.release() } catch (_: Exception) {}
+            try { st.release() } catch (_: Exception) {}
+            if (deleteTex) GLES20.glDeleteTextures(1, intArrayOf(tex), 0)
+        }
+    }
+
+    private lateinit var effectProg: Prog
+    private lateinit var imageProg: Prog
+    private lateinit var videoProg: Prog
+    private lateinit var lineProg: Prog
+
+    private var width = 1920
+    private var height = 1080
+    private val quadBuf = floatBuffer(4 * 5)
+    private val lineBuf = floatBuffer(16)
+    private val q = FloatArray(4)
+    private val uvs = floatArrayOf(0f, 0f, 1f, 0f, 1f, 1f, 0f, 1f)
+    private var lastNanos = 0L
+    private var clock = 0f
+
+    private val images = HashMap<Int, ImageSlot>()
+    private val videos = HashMap<Int, VideoSlot>()
+
+    override fun onSurfaceCreated(gl: GL10?, config: EGLConfig?) {
+        // A fresh GL context: old textures are gone.
+        videos.values.forEach { it.release(false) }
+        videos.clear()
+        images.clear()
+        effectProg = Prog(buildProgram(Shaders.QUAD_VS, Shaders.EFFECT_FS))
+        imageProg = Prog(buildProgram(Shaders.QUAD_VS, Shaders.IMAGE_FS))
+        videoProg = Prog(buildProgram(Shaders.QUAD_VS, Shaders.VIDEO_FS))
+        lineProg = Prog(buildProgram(Shaders.LINE_VS, Shaders.LINE_FS))
+        GLES20.glClearColor(0f, 0f, 0f, 1f)
+    }
+
+    override fun onSurfaceChanged(gl: GL10?, w: Int, h: Int) {
+        width = w; height = h
+        GLES20.glViewport(0, 0, w, h)
+    }
+
+    /** Called from the GL thread when the activity pauses. */
+    fun releaseMedia() {
+        videos.values.forEach { it.release(true) }
+        videos.clear()
+    }
+
+    override fun onDrawFrame(gl: GL10?) {
+        val now = System.nanoTime()
+        val dt = if (lastNanos == 0L) 0f else ((now - lastNanos) / 1e9f).coerceIn(0f, 0.1f)
+        lastNanos = now
+        clock += dt
+
+        GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT)
+        synchronized(Scene.lock) {
+            syncMedia()
+            GLES20.glEnable(GLES20.GL_BLEND)
+            GLES20.glBlendFunc(GLES20.GL_SRC_ALPHA, GLES20.GL_ONE_MINUS_SRC_ALPHA)
+            for ((idx, s) in Scene.surfaces.withIndex()) {
+                s.phase += dt * s.speed
+                if (s.phase > 36000f) s.phase -= 36000f
+                if (Scene.blackout || !s.visible) continue
+                drawSurface(s, idx)
+            }
+            if (Scene.editing) drawOverlay()
+            GLES20.glDisable(GLES20.GL_BLEND)
+        }
+    }
+
+    // ---------- media ----------
+
+    private fun syncMedia() {
+        val live = HashSet<Int>()
+        for (s in Scene.surfaces) {
+            live.add(s.id)
+            val name = s.media
+            if (s.type == ContentType.IMAGE && name != null) {
+                val cur = images[s.id]
+                if (cur == null || cur.name != name) {
+                    cur?.let { deleteTex(it.tex) }
+                    images[s.id] = ImageSlot(name, loadImage(File(Scene.mediaDir, name)))
+                }
+            } else {
+                images.remove(s.id)?.let { deleteTex(it.tex) }
+            }
+            if (s.type == ContentType.VIDEO && name != null) {
+                var cur = videos[s.id]
+                if (cur == null || cur.name != name) {
+                    cur?.release(true)
+                    cur = VideoSlot(name, File(Scene.mediaDir, name), Scene.videoSound)
+                    videos[s.id] = cur
+                }
+                cur.setSound(Scene.videoSound)
+                cur.update()
+            } else {
+                videos.remove(s.id)?.release(true)
+            }
+        }
+        val itI = images.entries.iterator()
+        while (itI.hasNext()) { val e = itI.next(); if (e.key !in live) { deleteTex(e.value.tex); itI.remove() } }
+        val itV = videos.entries.iterator()
+        while (itV.hasNext()) { val e = itV.next(); if (e.key !in live) { e.value.release(true); itV.remove() } }
+    }
+
+    private fun loadImage(f: File): Int {
+        if (!f.exists()) return 0
+        return try {
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeFile(f.absolutePath, bounds)
+            var sample = 1
+            while (bounds.outWidth / sample > 2048 || bounds.outHeight / sample > 2048) sample *= 2
+            val bmp: Bitmap = BitmapFactory.decodeFile(f.absolutePath, BitmapFactory.Options().apply { inSampleSize = sample })
+                ?: return 0
+            val ids = IntArray(1)
+            GLES20.glGenTextures(1, ids, 0)
+            GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, ids[0])
+            GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MIN_FILTER, GLES20.GL_LINEAR)
+            GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MAG_FILTER, GLES20.GL_LINEAR)
+            GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_WRAP_S, GLES20.GL_CLAMP_TO_EDGE)
+            GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_WRAP_T, GLES20.GL_CLAMP_TO_EDGE)
+            GLUtils.texImage2D(GLES20.GL_TEXTURE_2D, 0, bmp, 0)
+            bmp.recycle()
+            ids[0]
+        } catch (e: Throwable) {
+            Log.e(TAG, "cannot load image ${f.name}", e); 0
+        }
+    }
+
+    private fun deleteTex(t: Int) { if (t != 0) GLES20.glDeleteTextures(1, intArrayOf(t), 0) }
+
+    // ---------- drawing ----------
+
+    private fun drawSurface(s: Surface, index: Int) {
+        computeQ(s.pts)
+        quadBuf.clear()
+        for (i in 0 until 4) {
+            quadBuf.put(s.pts[i * 2] * 2f - 1f).put(1f - s.pts[i * 2 + 1] * 2f)
+            quadBuf.put(uvs[i * 2] * q[i]).put(uvs[i * 2 + 1] * q[i]).put(q[i])
+        }
+        quadBuf.position(0)
+
+        val img = images[s.id]
+        val vid = videos[s.id]
+        val p: Prog
+        when {
+            !Scene.gridAll && s.type == ContentType.IMAGE && img != null && img.tex != 0 -> {
+                p = imageProg
+                GLES20.glUseProgram(p.id)
+                GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
+                GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, img.tex)
+                GLES20.glUniform1i(p.uTex, 0)
+            }
+            !Scene.gridAll && s.type == ContentType.VIDEO && vid != null -> {
+                p = videoProg
+                GLES20.glUseProgram(p.id)
+                GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
+                GLES20.glBindTexture(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, vid.tex)
+                GLES20.glUniform1i(p.uTex, 0)
+                GLES20.glUniformMatrix4fv(p.uSt, 1, false, vid.matrix, 0)
+            }
+            else -> {
+                p = effectProg
+                GLES20.glUseProgram(p.id)
+                val effect = when {
+                    Scene.gridAll -> Effects.GRID
+                    s.type != ContentType.EFFECT -> Effects.GRID // media missing / still loading
+                    Scene.autoShow -> {
+                        val base = Effects.auto.indexOf(s.effect).coerceAtLeast(0)
+                        val step = (clock / Scene.autoInterval).toInt()
+                        Effects.auto[(base + step + index) % Effects.auto.size]
+                    }
+                    else -> s.effect
+                }
+                GLES20.glUniform1i(p.uEffect, effect)
+                GLES20.glUniform1f(p.uTime, s.phase)
+                GLES20.glUniform3f(
+                    p.uColor,
+                    ((s.color shr 16) and 0xFF) / 255f,
+                    ((s.color shr 8) and 0xFF) / 255f,
+                    (s.color and 0xFF) / 255f
+                )
+            }
+        }
+        GLES20.glUniform1f(p.uOpacity, s.opacity)
+
+        quadBuf.position(0)
+        GLES20.glEnableVertexAttribArray(p.aPos)
+        GLES20.glVertexAttribPointer(p.aPos, 2, GLES20.GL_FLOAT, false, 20, quadBuf)
+        quadBuf.position(2)
+        GLES20.glEnableVertexAttribArray(p.aTex)
+        GLES20.glVertexAttribPointer(p.aTex, 3, GLES20.GL_FLOAT, false, 20, quadBuf)
+        GLES20.glDrawArrays(GLES20.GL_TRIANGLE_FAN, 0, 4)
+        GLES20.glDisableVertexAttribArray(p.aPos)
+        GLES20.glDisableVertexAttribArray(p.aTex)
+    }
+
+    /**
+     * Projective texture weights for a quad (TL, TR, BR, BL), from the
+     * intersection of its diagonals. Gives a true perspective warp, not the
+     * "bent" look of two affine triangles.
+     */
+    private fun computeQ(p: FloatArray) {
+        val x0 = p[0]; val y0 = p[1]; val x1 = p[2]; val y1 = p[3]
+        val x2 = p[4]; val y2 = p[5]; val x3 = p[6]; val y3 = p[7]
+        val ax = x2 - x0; val ay = y2 - y0
+        val bx = x3 - x1; val by = y3 - y1
+        val den = ax * by - ay * bx
+        q.fill(1f)
+        if (abs(den) < 1e-9f) return
+        val t = ((x1 - x0) * by - (y1 - y0) * bx) / den
+        val u = ((x1 - x0) * ay - (y1 - y0) * ax) / den
+        if (t <= 0f || t >= 1f || u <= 0f || u >= 1f) return // not convex: fall back to affine
+        val l02 = hypot(ax, ay); val l13 = hypot(bx, by)
+        val d0 = t * l02; val d2 = (1f - t) * l02
+        val d1 = u * l13; val d3 = (1f - u) * l13
+        q[0] = (d0 + d2) / d2
+        q[1] = (d1 + d3) / d3
+        q[2] = (d2 + d0) / d0
+        q[3] = (d3 + d1) / d1
+    }
+
+    private fun drawOverlay() {
+        val p = lineProg
+        GLES20.glUseProgram(p.id)
+        GLES20.glEnableVertexAttribArray(p.aPos)
+        for ((idx, s) in Scene.surfaces.withIndex()) {
+            val sel = idx == Scene.selected
+            lineBuf.clear()
+            for (i in 0 until 4) lineBuf.put(s.pts[i * 2] * 2f - 1f).put(1f - s.pts[i * 2 + 1] * 2f)
+            lineBuf.position(0)
+            GLES20.glVertexAttribPointer(p.aPos, 2, GLES20.GL_FLOAT, false, 8, lineBuf)
+            if (sel) GLES20.glUniform4f(p.uCol, 0f, 1f, 1f, 1f) else GLES20.glUniform4f(p.uCol, 1f, 1f, 1f, 0.45f)
+            GLES20.glLineWidth(if (sel) 4f else 2f)
+            GLES20.glDrawArrays(GLES20.GL_LINE_LOOP, 0, 4)
+            if (!sel) continue
+
+            if (Scene.corner in 0..3) {
+                // crosshair through the active corner, helps line up with real edges
+                val cx = s.pts[Scene.corner * 2] * 2f - 1f
+                val cy = 1f - s.pts[Scene.corner * 2 + 1] * 2f
+                lineBuf.clear(); lineBuf.put(-1f).put(cy).put(1f).put(cy).put(cx).put(-1f).put(cx).put(1f); lineBuf.position(0)
+                GLES20.glVertexAttribPointer(p.aPos, 2, GLES20.GL_FLOAT, false, 8, lineBuf)
+                GLES20.glUniform4f(p.uCol, 1f, 1f, 0f, 0.35f)
+                GLES20.glLineWidth(1f)
+                GLES20.glDrawArrays(GLES20.GL_LINES, 0, 4)
+            }
+            for (i in 0 until 4) {
+                val active = i == Scene.corner
+                square(s.pts[i * 2], s.pts[i * 2 + 1], if (active) 14f else 8f)
+                if (active) GLES20.glUniform4f(p.uCol, 1f, 0.9f, 0f, 1f) else GLES20.glUniform4f(p.uCol, 0f, 1f, 1f, 1f)
+                GLES20.glDrawArrays(GLES20.GL_TRIANGLE_FAN, 0, 4)
+            }
+            if (Scene.corner == 4) {
+                val cx = (s.pts[0] + s.pts[2] + s.pts[4] + s.pts[6]) / 4f
+                val cy = (s.pts[1] + s.pts[3] + s.pts[5] + s.pts[7]) / 4f
+                square(cx, cy, 18f)
+                GLES20.glUniform4f(p.uCol, 1f, 0.2f, 0.9f, 1f)
+                GLES20.glDrawArrays(GLES20.GL_TRIANGLE_FAN, 0, 4)
+            }
+        }
+        GLES20.glDisableVertexAttribArray(p.aPos)
+    }
+
+    private fun square(nx: Float, ny: Float, px: Float) {
+        val x = nx * 2f - 1f; val y = 1f - ny * 2f
+        val hx = px / width * 2f; val hy = px / height * 2f
+        lineBuf.clear()
+        lineBuf.put(x - hx).put(y - hy).put(x + hx).put(y - hy).put(x + hx).put(y + hy).put(x - hx).put(y + hy)
+        lineBuf.position(0)
+        GLES20.glVertexAttribPointer(lineProg.aPos, 2, GLES20.GL_FLOAT, false, 8, lineBuf)
+    }
+
+    // ---------- GL helpers ----------
+
+    private fun buildProgram(vs: String, fs: String): Int {
+        val v = compile(GLES20.GL_VERTEX_SHADER, vs)
+        val f = compile(GLES20.GL_FRAGMENT_SHADER, fs)
+        val prog = GLES20.glCreateProgram()
+        GLES20.glAttachShader(prog, v)
+        GLES20.glAttachShader(prog, f)
+        GLES20.glLinkProgram(prog)
+        val ok = IntArray(1)
+        GLES20.glGetProgramiv(prog, GLES20.GL_LINK_STATUS, ok, 0)
+        if (ok[0] == 0) Log.e(TAG, "link error: " + GLES20.glGetProgramInfoLog(prog))
+        return prog
+    }
+
+    private fun compile(type: Int, src: String): Int {
+        val sh = GLES20.glCreateShader(type)
+        GLES20.glShaderSource(sh, src.trimStart())
+        GLES20.glCompileShader(sh)
+        val ok = IntArray(1)
+        GLES20.glGetShaderiv(sh, GLES20.GL_COMPILE_STATUS, ok, 0)
+        if (ok[0] == 0) Log.e(TAG, "shader error: " + GLES20.glGetShaderInfoLog(sh))
+        return sh
+    }
+
+    private fun floatBuffer(n: Int): FloatBuffer =
+        ByteBuffer.allocateDirect(n * 4).order(ByteOrder.nativeOrder()).asFloatBuffer()
+}

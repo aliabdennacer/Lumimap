@@ -1,0 +1,520 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>LumiMap — Projection mapping for Android TV projectors</title>
+<meta name="description" content="LumiMap turns your Android TV projector into a projection-mapping studio. Corner-pin surfaces, 16 live visuals, your own videos, and a phone remote. Built for the Xiaomi Smart Projector L1.">
+<meta property="og:title" content="LumiMap — Projection mapping that runs right on your projector">
+<meta property="og:description" content="Corner-pin surfaces, 16 live visuals, your own videos and a phone remote. No laptop, no cables.">
+<meta property="og:image" content="https://aliabdennacer.github.io/Lumimap/assets/og.png">
+<meta property="og:type" content="website">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="assets/icon.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --bg:#06080d; --bg2:#0b0f17; --card:#0f141e; --line:#1c2331; --txt:#eef2f8; --mut:#8d97aa; --dim:#5b6578;
+    --cyan:#00e5ff; --pink:#ff3cac; --yellow:#ffd600; --radius:18px;
+  }
+  *{box-sizing:border-box}
+  html{scroll-behavior:smooth}
+  body{margin:0;background:var(--bg);color:var(--txt);font:16px/1.6 Inter,system-ui,-apple-system,Segoe UI,Roboto,sans-serif;-webkit-font-smoothing:antialiased}
+  a{color:inherit;text-decoration:none}
+  h1,h2,h3{font-family:"Space Grotesk",Inter,sans-serif;letter-spacing:-.02em;margin:0}
+  .wrap{max-width:1160px;margin:0 auto;padding:0 24px}
+  .grad{background:linear-gradient(90deg,var(--cyan),var(--pink) 55%,var(--yellow));-webkit-background-clip:text;background-clip:text;color:transparent}
+
+  /* nav */
+  nav{position:sticky;top:0;z-index:20;background:rgba(6,8,13,.72);backdrop-filter:blur(14px);border-bottom:1px solid rgba(255,255,255,.05)}
+  nav .wrap{display:flex;align-items:center;height:64px;gap:28px}
+  .logo{display:flex;align-items:center;gap:10px;font:700 20px "Space Grotesk",sans-serif}
+  .logo img{width:30px;height:30px;border-radius:8px}
+  .logo b{color:var(--cyan);font-weight:700}
+  nav .links{display:flex;gap:24px;margin-left:auto;font-size:14px;color:var(--mut)}
+  nav .links a:hover{color:var(--txt)}
+  .btn{display:inline-flex;align-items:center;gap:8px;padding:12px 20px;border-radius:12px;font-weight:600;font-size:15px;transition:transform .15s,box-shadow .2s,background .2s;border:1px solid transparent;cursor:pointer}
+  .btn:hover{transform:translateY(-1px)}
+  .btn.primary{background:var(--cyan);color:#001218;box-shadow:0 0 0 0 rgba(0,229,255,.0),0 8px 30px -8px rgba(0,229,255,.6)}
+  .btn.primary:hover{box-shadow:0 10px 40px -6px rgba(0,229,255,.75)}
+  .btn.ghost{border-color:#2a3344;background:rgba(255,255,255,.02)}
+  .btn.ghost:hover{border-color:#3b475d;background:rgba(255,255,255,.05)}
+  .btn.sm{padding:8px 14px;font-size:14px;border-radius:10px}
+  .btn svg{width:18px;height:18px}
+
+  /* hero */
+  .hero{position:relative;overflow:hidden;padding:72px 0 40px}
+  .hero::before{content:"";position:absolute;inset:-20% -10% auto;height:620px;background:
+    radial-gradient(40% 50% at 70% 40%,rgba(0,229,255,.16),transparent 70%),
+    radial-gradient(30% 40% at 85% 70%,rgba(255,60,172,.14),transparent 70%),
+    radial-gradient(30% 40% at 20% 10%,rgba(255,214,0,.06),transparent 70%);pointer-events:none}
+  .hero .wrap{display:grid;grid-template-columns:1fr 1.05fr;gap:56px;align-items:center;position:relative}
+  .hero .wrap>*{min-width:0}
+  nav .btn{margin-left:auto}
+  nav .links+.btn{margin-left:0}
+  .pill{display:inline-flex;align-items:center;gap:8px;padding:6px 12px;border:1px solid #243046;border-radius:999px;font-size:13px;color:var(--mut);background:rgba(255,255,255,.02)}
+  .pill i{width:7px;height:7px;border-radius:50%;background:#3ddc84;box-shadow:0 0 10px #3ddc84}
+  .hero h1{font-size:clamp(38px,4.4vw,58px);line-height:1.02;margin:18px 0 18px}
+  .hero p.lead{font-size:19px;color:#b8c1d1;max-width:520px;margin:0 0 30px}
+  .cta{display:flex;flex-wrap:wrap;gap:12px}
+  .meta{display:flex;flex-wrap:wrap;gap:18px;margin-top:26px;color:var(--dim);font-size:13px}
+  .meta span::before{content:"✓ ";color:var(--cyan)}
+
+  .demo{position:relative;border-radius:22px;padding:1px;background:linear-gradient(140deg,rgba(0,229,255,.5),rgba(255,60,172,.35) 50%,rgba(255,214,0,.3));box-shadow:0 40px 120px -40px rgba(0,229,255,.35)}
+  .demo-inner{border-radius:21px;background:#020306;overflow:hidden}
+  .demo canvas{display:block;width:100%;aspect-ratio:16/10;touch-action:none;cursor:grab}
+  .demo canvas.drag{cursor:grabbing}
+  .demo-bar{display:flex;gap:6px;padding:10px;overflow-x:auto;border-top:1px solid #121826;background:#070a10;scrollbar-width:none}
+  .demo-bar::-webkit-scrollbar{display:none}
+  .chip{flex:none;padding:7px 12px;border-radius:999px;border:1px solid #222b3b;background:#0c1119;color:#aeb7c7;font-size:13px;cursor:pointer;font-family:inherit}
+  .chip:hover{border-color:#344158;color:#fff}
+  .chip.on{background:var(--cyan);border-color:var(--cyan);color:#001218;font-weight:600}
+  .demo-tip{position:absolute;top:14px;left:14px;font-size:12px;color:#cfd6e2;background:rgba(0,0,0,.55);border:1px solid rgba(255,255,255,.08);padding:6px 10px;border-radius:8px;pointer-events:none;transition:opacity .4s}
+
+  /* strip */
+  .strip{border-block:1px solid var(--line);background:var(--bg2);margin-top:56px}
+  .strip .wrap{display:grid;grid-template-columns:repeat(4,1fr)}
+  .stat{padding:26px 8px;text-align:center;border-right:1px solid var(--line)}
+  .stat:last-child{border-right:0}
+  .stat b{display:block;font:700 34px "Space Grotesk",sans-serif}
+  .stat span{color:var(--mut);font-size:14px}
+
+  section{padding:96px 0}
+  .eyebrow{font-size:13px;font-weight:600;letter-spacing:.14em;text-transform:uppercase;color:var(--cyan)}
+  .sec-head{max-width:680px;margin-bottom:48px}
+  .sec-head h2{font-size:clamp(30px,3.6vw,44px);line-height:1.1;margin:10px 0 14px}
+  .sec-head p{color:var(--mut);font-size:17px;margin:0}
+
+  /* features */
+  .features{display:grid;grid-template-columns:repeat(3,1fr);gap:16px}
+  .card{background:linear-gradient(180deg,var(--card),#0b0f17);border:1px solid var(--line);border-radius:var(--radius);padding:26px;position:relative;overflow:hidden;transition:border-color .2s,transform .2s}
+  .card:hover{border-color:#2b3548;transform:translateY(-2px)}
+  .card .ic{width:44px;height:44px;border-radius:12px;display:grid;place-items:center;margin-bottom:18px;background:rgba(0,229,255,.08);border:1px solid rgba(0,229,255,.25);color:var(--cyan)}
+  .card:nth-child(3n+2) .ic{background:rgba(255,60,172,.08);border-color:rgba(255,60,172,.3);color:var(--pink)}
+  .card:nth-child(3n) .ic{background:rgba(255,214,0,.07);border-color:rgba(255,214,0,.28);color:var(--yellow)}
+  .card .ic svg{width:22px;height:22px}
+  .card h3{font-size:19px;margin-bottom:8px}
+  .card p{color:var(--mut);margin:0;font-size:15px}
+
+  /* visuals list */
+  .visuals{display:flex;flex-wrap:wrap;gap:10px;margin-top:28px}
+  .visuals span{padding:8px 14px;border-radius:999px;border:1px solid var(--line);background:var(--card);font-size:14px;color:#c5cddb}
+
+  /* steps */
+  .steps{display:grid;grid-template-columns:repeat(3,1fr);gap:16px;counter-reset:s}
+  .step{padding:28px;border-radius:var(--radius);border:1px solid var(--line);background:var(--card)}
+  .step::before{counter-increment:s;content:"0" counter(s);font:700 15px "Space Grotesk";color:var(--cyan);display:block;margin-bottom:14px}
+  .step h3{font-size:20px;margin-bottom:8px}
+  .step p{color:var(--mut);margin:0;font-size:15px}
+
+  /* controls */
+  .split{display:grid;grid-template-columns:1fr 1fr;gap:28px;align-items:start}
+  .panel{border:1px solid var(--line);border-radius:var(--radius);background:var(--card);padding:26px}
+  .panel h3{font-size:20px;margin-bottom:16px;display:flex;align-items:center;gap:10px}
+  table{width:100%;border-collapse:collapse;font-size:15px}
+  td{padding:11px 0;border-top:1px solid var(--line);vertical-align:top}
+  td:first-child{width:46%;color:#dfe5ee}
+  td:last-child{color:var(--mut)}
+  tr.grp td{border-top:0;padding-top:18px;font-size:12px;letter-spacing:.12em;text-transform:uppercase;color:var(--dim)}
+  kbd{display:inline-block;min-width:26px;text-align:center;padding:2px 7px;border-radius:7px;border:1px solid #2c3648;border-bottom-width:2px;background:#131926;font:600 13px Inter,sans-serif;color:#e6ebf3;margin-right:3px}
+
+  .phone{width:250px;margin:0 auto;border-radius:34px;border:1px solid #2a3243;background:#05070b;padding:12px;box-shadow:0 30px 80px -30px rgba(255,60,172,.35)}
+  .phone .scr{border-radius:24px;background:#0b0d12;overflow:hidden;padding:12px}
+  .phone .top{display:flex;justify-content:space-between;font-size:11px;color:var(--mut);margin-bottom:10px}
+  .phone .top b{color:#fff;font-family:"Space Grotesk"}
+  .phone .cv{aspect-ratio:16/9;border-radius:10px;background:#000;border:1px solid #1d2432;position:relative;overflow:hidden}
+  .phone .cv svg{width:100%;height:100%}
+  .phone .row{display:flex;flex-wrap:wrap;gap:5px;margin-top:10px}
+  .phone .row i{font-style:normal;font-size:10px;padding:5px 8px;border-radius:8px;background:#1f2531;color:#cdd5e2}
+  .phone .row i.on{background:var(--cyan);color:#001218;font-weight:600}
+  .phone .bar{height:6px;border-radius:4px;background:#1f2531;margin-top:10px;overflow:hidden}
+  .phone .bar::after{content:"";display:block;height:100%;width:62%;background:var(--cyan)}
+
+  /* install */
+  .install{display:grid;grid-template-columns:repeat(2,1fr);gap:16px}
+  .install .panel ol{margin:0;padding-left:20px;color:var(--mut)}
+  .install .panel li{margin:8px 0}
+  .install .panel li b{color:var(--txt)}
+  code{font:13px ui-monospace,SFMono-Regular,Menlo,monospace;background:#131926;border:1px solid #232c3d;padding:2px 6px;border-radius:6px;color:#dbe4f0}
+
+  .tips{display:grid;grid-template-columns:repeat(3,1fr);gap:16px;margin-top:16px}
+  .tip{padding:20px;border-radius:14px;border:1px dashed #263044;color:var(--mut);font-size:14.5px}
+  .tip b{display:block;color:var(--txt);margin-bottom:4px;font-size:15px}
+
+  /* cta */
+  .final{text-align:center;padding:90px 24px;border-radius:28px;border:1px solid var(--line);background:
+    radial-gradient(60% 80% at 50% 0%,rgba(0,229,255,.14),transparent 70%),
+    radial-gradient(50% 70% at 80% 100%,rgba(255,60,172,.12),transparent 70%),var(--bg2)}
+  .final h2{font-size:clamp(30px,4vw,48px);margin-bottom:14px}
+  .final p{color:var(--mut);margin:0 auto 28px;max-width:520px}
+  .final .cta{justify-content:center}
+
+  footer{padding:40px 0 56px;color:var(--dim);font-size:14px}
+  footer .wrap{display:flex;flex-wrap:wrap;gap:16px;justify-content:space-between;align-items:center;border-top:1px solid var(--line);padding-top:28px}
+  footer a{color:var(--mut)}
+  footer a:hover{color:var(--txt)}
+
+  .reveal{opacity:0;transform:translateY(18px);transition:opacity .7s ease,transform .7s ease}
+  .reveal.in{opacity:1;transform:none}
+
+  @media (max-width:960px){
+    .hero .wrap,.split{grid-template-columns:1fr}
+    .features,.steps,.tips{grid-template-columns:1fr 1fr}
+    nav .links{display:none}
+    nav .links+.btn{margin-left:auto}
+  }
+  @media (max-width:640px){
+    .features,.steps,.tips,.install{grid-template-columns:1fr}
+    .strip .wrap{grid-template-columns:1fr 1fr}
+    .stat:nth-child(2){border-right:0}
+    .stat:nth-child(-n+2){border-bottom:1px solid var(--line)}
+    section{padding:72px 0}
+    .hero{padding-top:44px}
+  }
+  @media (prefers-reduced-motion:reduce){.reveal{opacity:1;transform:none;transition:none}html{scroll-behavior:auto}}
+</style>
+</head>
+<body>
+
+<nav>
+  <div class="wrap">
+    <a class="logo" href="#"><img src="assets/icon.png" alt=""><span>Lumi<b>Map</b></span></a>
+    <div class="links">
+      <a href="#features">Features</a>
+      <a href="#how">How it works</a>
+      <a href="#controls">Controls</a>
+      <a href="#install">Install</a>
+    </div>
+    <a class="btn ghost sm" href="https://github.com/aliabdennacer/Lumimap">
+      <svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 .5a12 12 0 0 0-3.8 23.4c.6.1.8-.3.8-.6v-2.1c-3.3.7-4-1.6-4-1.6-.5-1.4-1.3-1.7-1.3-1.7-1.1-.7.1-.7.1-.7 1.2.1 1.8 1.2 1.8 1.2 1.1 1.8 2.8 1.3 3.5 1 .1-.8.4-1.3.8-1.6-2.7-.3-5.5-1.3-5.5-5.9 0-1.3.5-2.4 1.2-3.2-.1-.3-.5-1.5.1-3.2 0 0 1-.3 3.3 1.2a11.5 11.5 0 0 1 6 0C17.3 4.7 18.3 5 18.3 5c.7 1.7.2 2.9.1 3.2.8.8 1.2 1.9 1.2 3.2 0 4.6-2.8 5.6-5.5 5.9.4.4.8 1.1.8 2.2v3.3c0 .3.2.7.8.6A12 12 0 0 0 12 .5Z"/></svg>
+      GitHub
+    </a>
+  </div>
+</nav>
+
+<header class="hero">
+  <div class="wrap">
+    <div>
+      <span class="pill"><i></i>Free & open source · Android TV</span>
+      <h1>Projection mapping that runs <span class="grad">right on your projector.</span></h1>
+      <p class="lead">LumiMap turns an Android TV projector into a mapping studio. Pin a shape to any wall, box or door, fill it with live visuals or your own videos, and control it all from the remote or your phone.</p>
+      <div class="cta">
+        <a class="btn primary" href="https://github.com/aliabdennacer/Lumimap/releases/latest/download/LumiMap.apk">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m0 0 5-5m-5 5-5-5M4 21h16"/></svg>
+          Download APK
+        </a>
+        <a class="btn ghost" href="#how">See how it works</a>
+      </div>
+      <div class="meta"><span>No laptop</span><span>No cables</span><span>Made for Xiaomi Smart Projector L1</span></div>
+    </div>
+
+    <div class="demo reveal">
+      <div class="demo-inner">
+        <canvas id="demo" aria-label="Interactive projection mapping demo: drag the white corner points"></canvas>
+        <div class="demo-bar" id="chips"></div>
+      </div>
+      <div class="demo-tip" id="tip">Drag the white corners — this is the real mapping engine</div>
+    </div>
+  </div>
+
+  <div class="strip">
+    <div class="wrap">
+      <div class="stat"><b class="grad">16</b><span>live visuals</span></div>
+      <div class="stat"><b>1&nbsp;px</b><span>corner precision</span></div>
+      <div class="stat"><b>∞</b><span>surfaces</span></div>
+      <div class="stat"><b>0</b><span>cables or laptops</span></div>
+    </div>
+  </div>
+</header>
+
+<section id="features">
+  <div class="wrap">
+    <div class="sec-head reveal">
+      <div class="eyebrow">Features</div>
+      <h2>Everything you need for a light show, nothing you don't.</h2>
+      <p>The tools from pricey mapping apps, rebuilt for the big screen and a TV remote.</p>
+    </div>
+    <div class="features">
+      <div class="card reveal"><div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M4 6l14-2 2 14-16 2z"/><circle cx="4" cy="6" r="1.6" fill="currentColor"/><circle cx="18" cy="4" r="1.6" fill="currentColor"/><circle cx="20" cy="18" r="1.6" fill="currentColor"/><circle cx="4" cy="20" r="1.6" fill="currentColor"/></svg></div>
+        <h3>True perspective warp</h3><p>Corner-pin as many surfaces as you like. Content stays straight on angled walls, boxes and stairs, not bent like two stretched triangles.</p></div>
+      <div class="card reveal"><div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M5.6 18.4l2.1-2.1M16.3 7.7l2.1-2.1"/><circle cx="12" cy="12" r="3"/></svg></div>
+        <h3>16 live visuals</h3><p>Neon edges, fire, plasma, digital rain, fill-up, sparkle and more, generated on the GPU in real time. Tune color, speed and brightness per surface.</p></div>
+      <div class="card reveal"><div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M10 9.5v5l4.5-2.5z" fill="currentColor"/></svg></div>
+        <h3>Your videos & images</h3><p>Upload MP4, MKV, WEBM, MOV, JPG or PNG straight from your phone. Videos loop smoothly on any surface.</p></div>
+      <div class="card reveal"><div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><rect x="7" y="2" width="10" height="20" rx="2.5"/><path d="M11 18h2"/></svg></div>
+        <h3>Phone remote</h3><p>Open one address on any phone on the same Wi-Fi. Drag corners with your finger, nudge by the pixel, switch looks. No app to install.</p></div>
+      <div class="card reveal"><div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4z"/><path d="M14 17h6M17 14v6"/></svg></div>
+        <h3>Show controls</h3><p>Auto show cycles visuals on its own, Blackout kills the light instantly, and an alignment grid helps you line up every edge.</p></div>
+      <div class="card reveal"><div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M5 3h11l3 3v15H5z"/><path d="M8 3v5h7V3M8 21v-7h8v7"/></svg></div>
+        <h3>Scenes & autosave</h3><p>Save up to four complete setups and switch between them in a click. Everything you change is saved automatically.</p></div>
+    </div>
+    <div class="visuals reveal" id="vlist"></div>
+  </div>
+</section>
+
+<section id="how" style="background:var(--bg2);border-block:1px solid var(--line)">
+  <div class="wrap">
+    <div class="sec-head reveal">
+      <div class="eyebrow">How it works</div>
+      <h2>From blank wall to light show in three steps.</h2>
+    </div>
+    <div class="steps">
+      <div class="step reveal"><h3>Aim and lock</h3><p>Point the projector at your object and turn off auto keystone, so the picture stays put while you map.</p></div>
+      <div class="step reveal"><h3>Pin the corners</h3><p>Add a surface for each face. Move its four corners with the remote arrows or by dragging on your phone until they meet the real edges.</p></div>
+      <div class="step reveal"><h3>Light it up</h3><p>Choose a visual or upload a video for each surface, then switch on Auto show and enjoy.</p></div>
+    </div>
+  </div>
+</section>
+
+<section id="controls">
+  <div class="wrap">
+    <div class="sec-head reveal">
+      <div class="eyebrow">Controls</div>
+      <h2>Made for the remote you already have.</h2>
+      <p>Every feature works with the projector's D-pad. For bigger jobs, use your phone.</p>
+    </div>
+    <div class="split">
+      <div class="panel reveal">
+        <h3>📺 Projector remote</h3>
+        <table>
+          <tr class="grp"><td colspan="2">While playing</td></tr>
+          <tr><td><kbd>OK</kbd></td><td>Open the menu</td></tr>
+          <tr><td><kbd>◀</kbd><kbd>▶</kbd></td><td>Change visual</td></tr>
+          <tr><td><kbd>▲</kbd><kbd>▼</kbd></td><td>Pick surface</td></tr>
+          <tr class="grp"><td colspan="2">While editing</td></tr>
+          <tr><td><kbd>◀</kbd><kbd>▲</kbd><kbd>▼</kbd><kbd>▶</kbd></td><td>Move corner · 1 px per tap, hold to speed up</td></tr>
+          <tr><td><kbd>OK</kbd></td><td>Next corner, then whole surface</td></tr>
+          <tr><td>Hold <kbd>OK</kbd></td><td>Open the menu</td></tr>
+          <tr><td><kbd>BACK</kbd></td><td>Finish editing</td></tr>
+        </table>
+      </div>
+      <div class="panel reveal" style="display:grid;gap:20px">
+        <h3>📱 Phone remote</h3>
+        <div class="phone" aria-hidden="true">
+          <div class="scr">
+            <div class="top"><b>LumiMap remote</b><span>● Connected</span></div>
+            <div class="cv"><svg viewBox="0 0 160 90">
+              <polygon points="22,16 70,10 74,58 26,70" fill="#00e5ff33" stroke="#00e5ff" stroke-width="1.6"/>
+              <polygon points="88,14 136,22 132,74 92,66" fill="#ff3cac22" stroke="#ffffff88" stroke-width="1"/>
+              <g fill="#00e5ff" stroke="#000" stroke-width="1"><circle cx="22" cy="16" r="3.5"/><circle cx="70" cy="10" r="3.5"/><circle cx="74" cy="58" r="4.5" fill="#ffe600"/><circle cx="26" cy="70" r="3.5"/></g>
+            </svg></div>
+            <div class="row"><i class="on">Neon edges</i><i>Fire</i><i>Plasma</i><i>Rain</i><i>Waves</i></div>
+            <div class="row"><i>⬆ Upload video</i><i class="on">Auto show</i><i>Blackout</i></div>
+            <div class="bar"></div>
+          </div>
+        </div>
+        <p style="margin:0;color:var(--mut);font-size:15px;text-align:center">Menu → <b style="color:var(--txt)">Phone remote</b> shows an address like <code>http://192.168.1.23:8080</code>.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section id="install" style="background:var(--bg2);border-block:1px solid var(--line)">
+  <div class="wrap">
+    <div class="sec-head reveal">
+      <div class="eyebrow">Install</div>
+      <h2>Up and running in five minutes.</h2>
+      <p>LumiMap is sideloaded, so you install the APK yourself. It's a one-time setup.</p>
+    </div>
+    <div class="install">
+      <div class="panel reveal">
+        <h3>1 · Allow app installs</h3>
+        <ol>
+          <li>Open <b>Settings → System → About</b> on the projector.</li>
+          <li>Click <b>Android TV OS build</b> seven times to turn on developer options.</li>
+          <li>When asked later, allow <b>Install unknown apps</b> for the app you use to open the APK.</li>
+        </ol>
+      </div>
+      <div class="panel reveal">
+        <h3>2 · Get the APK onto the projector</h3>
+        <ol>
+          <li><b>Downloader app:</b> enter the APK link from the Download button above.</li>
+          <li><b>Send Files to TV:</b> send the APK from your phone, then open it.</li>
+          <li><b>USB stick:</b> copy the APK and open it with a file manager.</li>
+        </ol>
+      </div>
+    </div>
+    <div class="tips">
+      <div class="tip reveal"><b>Lock the picture</b>Turn off auto keystone and obstacle avoidance in the projector's settings, or your corners will drift.</div>
+      <div class="tip reveal"><b>Go dark</b>The L1 has 200 ISO lumens. Light surfaces in a dark room look best.</div>
+      <div class="tip reveal"><b>Mix it up</b>The L1 handles about 1–2 videos at a time. Built-in visuals are light enough for every other surface.</div>
+    </div>
+  </div>
+</section>
+
+<section>
+  <div class="wrap">
+    <div class="final reveal">
+      <h2>Turn any wall into a <span class="grad">canvas.</span></h2>
+      <p>Free, open source and built for the projector you already own.</p>
+      <div class="cta">
+        <a class="btn primary" href="https://github.com/aliabdennacer/Lumimap/releases/latest/download/LumiMap.apk">Download APK</a>
+        <a class="btn ghost" href="https://github.com/aliabdennacer/Lumimap">View source on GitHub</a>
+      </div>
+    </div>
+  </div>
+</section>
+
+<footer>
+  <div class="wrap">
+    <div class="logo" style="font-size:16px"><img src="assets/icon.png" alt="" style="width:24px;height:24px"><span>Lumi<b>Map</b></span></div>
+    <div>Designed &amp; built by <a href="https://aliabdennacer.github.io">Ali Abdennacer</a> · <a href="https://www.behance.net/aliabdennacer">Behance</a> · <a href="https://www.linkedin.com/in/aliabdennacer">LinkedIn</a></div>
+  </div>
+</footer>
+
+<script>
+// ---------- visuals list ----------
+const NAMES = ["Solid color","Rainbow flow","Plasma","Pulse","Scan line","Neon edges","Waves","Fire","Checker flip","Alignment grid","Strobe","Sparkle","Radial burst","Fill up","Digital rain","Color cycle"];
+document.getElementById('vlist').innerHTML = NAMES.map(n => `<span>${n}</span>`).join('');
+
+// ---------- reveal on scroll ----------
+const io = new IntersectionObserver(es => es.forEach(e => { if (e.isIntersecting) { e.target.classList.add('in'); io.unobserve(e.target); } }), { threshold: .12 });
+document.querySelectorAll('.reveal').forEach(el => io.observe(el));
+
+// ---------- live mapping demo (same shader as the app) ----------
+(function () {
+  const cv = document.getElementById('demo');
+  const gl = cv.getContext('webgl', { antialias: true, premultipliedAlpha: false });
+  const DEMO = [5, 7, 2, 14, 12, 6, 13, 11, 1, 9];
+  const chips = document.getElementById('chips');
+  let effect = 5, t0 = performance.now(), auto = true, lastSwitch = 0;
+  chips.innerHTML = DEMO.map(i => `<button class="chip${i === effect ? ' on' : ''}" data-e="${i}">${NAMES[i]}</button>`).join('');
+  chips.addEventListener('click', e => {
+    const b = e.target.closest('.chip'); if (!b) return;
+    effect = +b.dataset.e; auto = false; mark();
+  });
+  function mark() { chips.querySelectorAll('.chip').forEach(c => c.classList.toggle('on', +c.dataset.e === effect)); }
+
+  if (!gl) { cv.style.background = 'url(assets/og.png) center/cover'; return; }
+
+  const VS = `attribute vec2 aPos; attribute vec3 aTex; varying vec3 vTex;
+    void main(){ vTex=aTex; gl_Position=vec4(aPos,0.0,1.0); }`;
+  const FS = `precision highp float;
+varying vec3 vTex; uniform float uTime; uniform vec3 uColor; uniform float uOpacity; uniform int uEffect;
+float hash(vec2 p){ p=fract(p*vec2(123.34,456.21)); p+=dot(p,p+45.32); return fract(p.x*p.y); }
+float noise(vec2 p){ vec2 i=floor(p); vec2 f=fract(p); f=f*f*(3.0-2.0*f);
+  float a=hash(i); float b=hash(i+vec2(1.0,0.0)); float c=hash(i+vec2(0.0,1.0)); float d=hash(i+vec2(1.0,1.0));
+  return mix(mix(a,b,f.x),mix(c,d,f.x),f.y); }
+float fbm(vec2 p){ float v=0.0; float a=0.5; for(int i=0;i<4;i++){ v+=a*noise(p); p*=2.0; a*=0.5; } return v; }
+vec3 hsv(float h,float s,float v){ vec3 k=clamp(abs(mod(h*6.0+vec3(0.0,4.0,2.0),6.0)-3.0)-1.0,0.0,1.0); return v*mix(vec3(1.0),k,s); }
+void main(){
+  vec2 uv=vTex.xy/vTex.z; float t=uTime; vec3 c=uColor; vec3 col=c;
+  if(uEffect==1){ col=hsv(fract(uv.x*0.8+uv.y*0.3-t*0.15),0.9,1.0); }
+  else if(uEffect==2){ float v=sin(uv.x*10.0+t)+sin(uv.y*10.0+t*1.3)+sin((uv.x+uv.y)*10.0+t*0.7)+sin(length(uv-0.5)*14.0-t*2.0); col=hsv(fract(v*0.125+t*0.05),0.85,1.0); }
+  else if(uEffect==5){ vec2 e=min(uv,1.0-uv); float m=min(e.x,e.y); float glow=smoothstep(0.05,0.0,m)+0.5*smoothstep(0.22,0.0,m)*(0.6+0.4*sin(t*4.0)); col=c*glow; }
+  else if(uEffect==6){ float w=sin(uv.x*12.0-t*3.0+sin(uv.y*6.0+t)*1.5); col=mix(c*0.08,c,smoothstep(-0.2,0.9,w)); }
+  else if(uEffect==7){ float n=fbm(vec2(uv.x*5.0,uv.y*4.0+t*1.6)); float i=clamp(n*pow(max(uv.y,0.0),1.4)*2.2,0.0,1.5); col=vec3(1.4*i,1.1*i*i,0.6*i*i*i); }
+  else if(uEffect==9){ vec2 g=abs(fract(uv*10.0)-0.5); float line=step(0.47,max(g.x,g.y)); vec2 e=min(uv,1.0-uv);
+    float border=step(min(e.x,e.y),0.012); float cr=step(abs(uv.x-0.5),0.003)+step(abs(uv.y-0.5),0.003); float ring=step(abs(length(uv-0.5)-0.3),0.004);
+    vec3 tint=uv.x<0.5?(uv.y<0.5?vec3(1.0,0.2,0.2):vec3(1.0,0.9,0.1)):(uv.y<0.5?vec3(0.2,1.0,0.3):vec3(0.2,0.4,1.0));
+    col=tint*0.25+vec3(0.6)*line+vec3(1.0)*clamp(border+cr+ring,0.0,1.0); }
+  else if(uEffect==11){ vec2 g=floor(uv*vec2(40.0,24.0)); float h=hash(g); float tw=pow(0.5+0.5*sin(t*3.0+h*6.2831),24.0); col=c*(tw*step(0.55,h)+0.03); }
+  else if(uEffect==12){ vec2 p=uv-0.5; float a=atan(p.y,p.x); float r=length(p); col=hsv(fract(a/6.2831+t*0.1),0.8,1.0)*(0.5+0.5*sin(a*12.0+t*2.0))*(0.5+0.5*sin(r*30.0-t*5.0)); }
+  else if(uEffect==13){ float lvl=fract(t*0.15); float edge=1.0-lvl+0.015*sin(uv.x*18.0+t*5.0); col=c*(smoothstep(edge-0.006,edge+0.006,uv.y)+0.03); }
+  else if(uEffect==14){ float x=floor(uv.x*32.0); float sp=0.25+hash(vec2(x,1.7))*0.6; float head=fract(t*sp+hash(vec2(x,9.1))); float d=head-uv.y;
+    float trail=d>0.0?exp(-d*7.0):0.0; float fl=step(0.35,hash(floor(uv*vec2(32.0,44.0))+floor(t*10.0))); col=c*trail*(0.3+0.7*fl)+vec3(0.9)*smoothstep(0.015,0.0,abs(d)); }
+  gl_FragColor=vec4(col,uOpacity);
+}`;
+  function sh(type, src) { const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s); return s; }
+  const prog = gl.createProgram();
+  gl.attachShader(prog, sh(gl.VERTEX_SHADER, VS)); gl.attachShader(prog, sh(gl.FRAGMENT_SHADER, FS)); gl.linkProgram(prog);
+  if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) { cv.style.background = 'url(assets/og.png) center/cover'; return; }
+  const L = n => gl.getUniformLocation(prog, n);
+  const u = { time: L('uTime'), color: L('uColor'), op: L('uOpacity'), eff: L('uEffect') };
+  const aPos = gl.getAttribLocation(prog, 'aPos'), aTex = gl.getAttribLocation(prog, 'aTex');
+  const buf = gl.createBuffer();
+
+  // a box seen from the corner: 7 shared points, 3 faces (TL,TR,BR,BL)
+  const P = { T:[.50,.10], UL:[.27,.27], UR:[.73,.27], C:[.50,.44], LL:[.29,.80], LR:[.71,.80], B:[.50,.95] };
+  const FACES = [
+    { k:['UL','T','UR','C'], col:[0,.9,1], off:0 },
+    { k:['UL','C','B','LL'], col:[1,.24,.67], off:1.7 },
+    { k:['C','UR','LR','B'], col:[1,.84,0], off:3.1 },
+  ];
+  // the "real" object outline behind the light (faint)
+  function qWeights(p) {
+    const [x0,y0,x1,y1,x2,y2,x3,y3] = p, ax=x2-x0, ay=y2-y0, bx=x3-x1, by=y3-y1, den=ax*by-ay*bx;
+    if (Math.abs(den) < 1e-9) return [1,1,1,1];
+    const t=((x1-x0)*by-(y1-y0)*bx)/den, s=((x1-x0)*ay-(y1-y0)*ax)/den;
+    if (t<=0||t>=1||s<=0||s>=1) return [1,1,1,1];
+    const l02=Math.hypot(ax,ay), l13=Math.hypot(bx,by), d0=t*l02, d2=(1-t)*l02, d1=s*l13, d3=(1-s)*l13;
+    return [(d0+d2)/d2,(d1+d3)/d3,(d2+d0)/d0,(d3+d1)/d1];
+  }
+  const UV = [0,0,1,0,1,1,0,1];
+
+  // 2D overlay for handles
+  const ov = document.createElement('canvas'); const octx = ov.getContext('2d');
+  ov.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;pointer-events:none';
+  cv.parentElement.style.position = 'relative'; cv.parentElement.insertBefore(ov, cv.nextSibling);
+  // keep overlay sized to canvas only
+  function size() {
+    const dpr = Math.min(window.devicePixelRatio || 1, 2), w = cv.clientWidth, h = cv.clientHeight;
+    cv.width = ov.width = Math.round(w * dpr); cv.height = ov.height = Math.round(h * dpr);
+    ov.style.height = h + 'px';
+  }
+  new ResizeObserver(size).observe(cv); size();
+
+  let drag = null, hover = null, tipHidden = false;
+  const pos = e => { const r = cv.getBoundingClientRect(); return [(e.clientX - r.left) / r.width, (e.clientY - r.top) / r.height]; };
+  function nearest(x, y) {
+    const r = cv.getBoundingClientRect(); let best = null, bd = 28;
+    for (const k in P) { const d = Math.hypot((P[k][0] - x) * r.width, (P[k][1] - y) * r.height); if (d < bd) { bd = d; best = k; } }
+    return best;
+  }
+  cv.addEventListener('pointerdown', e => {
+    const [x, y] = pos(e); drag = nearest(x, y); if (!drag) return;
+    cv.setPointerCapture(e.pointerId); cv.classList.add('drag');
+    if (!tipHidden) { tipHidden = true; document.getElementById('tip').style.opacity = 0; }
+  });
+  cv.addEventListener('pointermove', e => {
+    const [x, y] = pos(e);
+    if (drag) { P[drag] = [Math.min(.98, Math.max(.02, x)), Math.min(.98, Math.max(.02, y))]; }
+    else hover = nearest(x, y);
+    cv.style.cursor = drag ? 'grabbing' : hover ? 'grab' : 'default';
+  });
+  const end = () => { drag = null; cv.classList.remove('drag'); };
+  cv.addEventListener('pointerup', end); cv.addEventListener('pointercancel', end);
+
+  let visible = true;
+  new IntersectionObserver(es => { visible = es[0].isIntersecting; }).observe(cv);
+  const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+  function frame(now) {
+    requestAnimationFrame(frame);
+    if (!visible) return;
+    const t = reduce ? 2 : (now - t0) / 1000;
+    if (auto && !reduce && t - lastSwitch > 4.5) {
+      lastSwitch = t; effect = DEMO[(DEMO.indexOf(effect) + 1) % DEMO.length]; mark();
+    }
+    gl.viewport(0, 0, cv.width, cv.height);
+    gl.clearColor(0.008, 0.012, 0.024, 1); gl.clear(gl.COLOR_BUFFER_BIT);
+    gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+    gl.useProgram(prog);
+    for (const f of FACES) {
+      const p = f.k.flatMap(k => P[k]), q = qWeights(p), data = [];
+      for (let i = 0; i < 4; i++) data.push(p[i*2]*2-1, 1-p[i*2+1]*2, UV[i*2]*q[i], UV[i*2+1]*q[i], q[i]);
+      gl.bindBuffer(gl.ARRAY_BUFFER, buf); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(data), gl.DYNAMIC_DRAW);
+      gl.enableVertexAttribArray(aPos); gl.vertexAttribPointer(aPos, 2, gl.FLOAT, false, 20, 0);
+      gl.enableVertexAttribArray(aTex); gl.vertexAttribPointer(aTex, 3, gl.FLOAT, false, 20, 8);
+      gl.uniform1i(u.eff, effect); gl.uniform1f(u.time, t + f.off); gl.uniform3fv(u.color, f.col); gl.uniform1f(u.op, 1);
+      gl.drawArrays(gl.TRIANGLE_FAN, 0, 4);
+    }
+    // handles
+    const W = ov.width, H = ov.height, dpr = W / cv.clientWidth;
+    octx.clearRect(0, 0, W, H);
+    octx.lineWidth = 1 * dpr; octx.strokeStyle = 'rgba(255,255,255,.18)';
+    for (const f of FACES) { octx.beginPath(); f.k.forEach((k, i) => { const x = P[k][0]*W, y = P[k][1]*H; i ? octx.lineTo(x, y) : octx.moveTo(x, y); }); octx.closePath(); octx.stroke(); }
+    for (const k in P) {
+      const x = P[k][0]*W, y = P[k][1]*H, act = k === drag || k === hover;
+      octx.beginPath(); octx.arc(x, y, (act ? 9 : 6) * dpr, 0, 7);
+      octx.fillStyle = act ? '#ffe600' : '#fff'; octx.fill();
+      octx.lineWidth = 2 * dpr; octx.strokeStyle = 'rgba(0,0,0,.6)'; octx.stroke();
+    }
+  }
+  requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>

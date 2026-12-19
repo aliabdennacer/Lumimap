@@ -1,0 +1,80 @@
+# LumiMap — projection mapping for the Xiaomi Smart Projector L1
+
+[![Build APK](https://github.com/aliabdennacer/Lumimap/actions/workflows/build.yml/badge.svg)](https://github.com/aliabdennacer/Lumimap/actions/workflows/build.yml)
+
+**🌐 Website:** https://aliabdennacer.github.io/Lumimap/ · **⬇ Download:** [LumiMap.apk](https://github.com/aliabdennacer/Lumimap/releases/latest/download/LumiMap.apk)
+
+![LumiMap](docs/assets/og.png)
+
+LumiMap runs **directly on the projector** (Google TV / Android TV). You don't need a phone
+cable or a laptop. Use the projector remote to place surfaces. You can also open the phone
+remote page on any phone that is on the same Wi-Fi.
+
+## What it does
+- **Corner-pin surfaces**: add as many shapes as you need. Each one gets a true perspective
+  warp, so content stays straight on boxes, walls, doors, stairs and furniture.
+- **16 built-in visuals**: Rainbow flow, Plasma, Pulse, Scan line, Neon edges, Waves, Fire,
+  Checker flip, Sparkle, Radial burst, Fill up, Digital rain, Color cycle, Strobe, Solid
+  color and an **Alignment grid**.
+- **Your own videos and images**: upload them from your phone. Videos loop.
+- **Per-surface color, speed and brightness**, plus hide, duplicate and delete.
+- **Auto show** changes the visuals on its own. You also get **Blackout** and an
+  **alignment grid on all surfaces**.
+- **4 scene slots** for saving and loading. Your work also saves automatically.
+
+## Remote control (projector remote)
+| Mode | Key | Action |
+|---|---|---|
+| Show | OK | Open the menu |
+| Show | ◀ ▶ | Change the visual on the selected surface |
+| Show | ▲ ▼ | Select the previous or next surface |
+| Show | BACK | Exit |
+| Edit | ◀ ▲ ▼ ▶ | Move the active corner (1 px per tap; hold to go faster) |
+| Edit | OK | Next corner: TL → TR → BR → BL → whole surface |
+| Edit | Hold OK | Open the menu |
+| Edit | BACK | Finish editing |
+
+## Phone remote
+Open the menu and choose **Phone remote** to see the address, for example
+`http://192.168.1.23:8080`. Open it in your phone's browser. The phone must be on the same
+Wi-Fi as the projector. From that page you can:
+- drag corner dots with your finger, or drag a shape to move it
+- use the nudge pad for 1, 5 or 20 px steps
+- pick visuals, colors, speed and brightness
+- **upload videos and images** (MP4, MKV, WEBM, MOV, JPG, PNG, WEBP)
+- turn on outlines, the grid, Auto show, Blackout and sound
+- save and load scenes
+
+## Build the APK (no coding needed, using GitHub)
+1. Create a new GitHub repository and upload everything in this folder.
+   Keep the `.github` folder.
+2. Open the **Actions** tab. The **Build APK** run starts on its own. If it doesn't, click
+   **Run workflow**.
+3. When it finishes (about 3–5 minutes), the APK is published as **LumiMap.apk** on the
+   [latest release](https://github.com/aliabdennacer/Lumimap/releases/latest). It's also
+   attached to the run as **LumiMap-apk**.
+
+You can also open the folder in **Android Studio** and choose **Build → Build APK(s)**.
+
+## Install on the L1
+1. On the projector, go to **Settings → System → About** and click **Android TV OS build**
+   7 times to turn on Developer options.
+2. Install the APK in one of these ways:
+   - **Send Files to TV** app (on the phone and the projector), then open the APK with a file
+     manager on the projector.
+   - **Downloader** app: upload the APK somewhere (Google Drive or GitHub release) and open
+     the link.
+   - USB stick and a file manager app.
+3. When asked, allow **Install unknown apps** for the app you used.
+4. LumiMap now appears in your apps row.
+
+## Tips for good mapping
+- **Turn off the L1's auto keystone and obstacle avoidance** in projector settings, and keep
+  the projector still. Otherwise the image shifts and your corners won't line up.
+- Start with **Alignment grid on all**, pin every corner, then switch to visuals.
+- Dark rooms work best, because the L1 has 200 ISO lumens. Use white or light surfaces and
+  dark backgrounds.
+- The L1 can usually decode 1–2 videos at the same time. For more surfaces, use the built-in
+  visuals, which are generated live on the GPU.
+- Video sound is **off** by default. Turn it on in the menu.
+- Anyone on your Wi-Fi who opens the address can control the show.
