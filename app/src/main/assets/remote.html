@@ -15,7 +15,20 @@
   #status.ok::before { content:"● "; color:#3ddc84; }
   #status.bad::before { content:"● "; color:var(--warn); }
   .wrap { padding:12px; max-width:760px; margin:0 auto; }
-  canvas { width:100%; display:block; border-radius:12px; background:#000; border:1px solid var(--line); touch-action:none; }
+  .stage { position:relative; border-radius:12px; overflow:hidden; border:1px solid var(--line); background:#000; }
+  .stage canvas { width:100%; display:block; touch-action:none; }
+  #cv { position:absolute; left:0; top:0; background:transparent; }
+  .stage-bar { position:absolute; left:8px; right:8px; bottom:8px; display:flex; align-items:center; gap:8px; pointer-events:none; }
+  .stage-bar > * { pointer-events:auto; }
+  .live { font-size:11px; font-weight:700; letter-spacing:.08em; color:#fff; background:rgba(255,40,80,.85); padding:4px 8px; border-radius:6px; }
+  .stage-bar button { margin-left:auto; padding:7px 11px; font-size:13px; background:rgba(15,18,26,.8); }
+  .stage.fs { position:fixed; inset:0; z-index:50; border:0; border-radius:0; display:flex; align-items:center; justify-content:center; }
+  .stage.fs .cvwrap { width:min(100vw, 177.78vh); }
+  .cvwrap { position:relative; width:100%; }
+  .rotate { display:none; position:absolute; top:10px; left:0; right:0; text-align:center; color:var(--mut); font-size:12px; pointer-events:none; }
+  @media (orientation:portrait) { .stage.fs .rotate { display:block; } }
+  label.chk { display:flex; gap:8px; align-items:center; color:var(--mut); font-size:13px; margin-top:8px; }
+  label.chk input { accent-color:var(--acc); width:18px; height:18px; }
   .hint { color:var(--mut); font-size:12px; margin:6px 2px 0; }
   section { background:var(--card); border:1px solid var(--line); border-radius:14px; padding:12px; margin-top:12px; }
   h3 { margin:0 0 10px; font-size:13px; text-transform:uppercase; letter-spacing:1px; color:var(--mut); font-weight:600; }
@@ -42,8 +55,13 @@
 <body>
 <header><b>Lumi<span>Map</span> remote</b><div id="status">Connecting…</div></header>
 <div class="wrap">
-  <canvas id="cv"></canvas>
-  <div class="hint">Drag a corner dot to pin it. Drag inside a shape to move it. Use the pad below for pixel-perfect tuning.</div>
+  <div class="stage" id="stage">
+    <div class="cvwrap"><canvas id="gl"></canvas><canvas id="cv"></canvas></div>
+    <div class="rotate">Turn your phone sideways for a bigger view</div>
+    <div class="stage-bar"><span class="live">● LIVE</span><button id="fsBtn" onclick="toggleFs()">⤢ Full screen</button></div>
+  </div>
+  <div class="hint">This is what's on the wall right now. Drag a corner dot to pin it, or drag inside a shape to move it. Changes show on the projector instantly.</div>
+  <label class="chk"><input type="checkbox" id="autoOut" checked> Show outlines on the wall while I drag</label>
 
   <section>
     <h3>Surfaces</h3>
@@ -137,32 +155,35 @@ function cur() { return S ? S.surfaces.find(x => x.id === sel) : null; }
 
 // ---------- canvas ----------
 function size() {
-  const dpr = window.devicePixelRatio || 1;
-  const w = cv.clientWidth;
-  cv.width = Math.round(w * dpr); cv.height = Math.round(w * 9 / 16 * dpr);
-  cv.style.height = (w * 9 / 16) + 'px';
+  const dpr = Math.min(window.devicePixelRatio || 1, 2.5);
+  const gcv = $('gl'), w = gcv.parentElement.clientWidth;
+  for (const c of [cv, gcv]) { c.width = Math.round(w * dpr); c.height = Math.round(w * 9 / 16 * dpr); c.style.height = (w * 9 / 16) + 'px'; }
   draw();
 }
+function toggleFs() {
+  const st = $('stage'), on = !st.classList.contains('fs');
+  st.classList.toggle('fs', on); $('fsBtn').textContent = on ? '✕ Close' : '⤢ Full screen';
+  document.body.style.overflow = on ? 'hidden' : '';
+  setTimeout(size, 50);
+}
+window.addEventListener('orientationchange', () => setTimeout(size, 300));
 window.addEventListener('resize', size);
 
 function draw() {
   const W = cv.width, H = cv.height, dpr = window.devicePixelRatio || 1;
   ctx.clearRect(0, 0, W, H);
-  ctx.fillStyle = '#000'; ctx.fillRect(0, 0, W, H);
-  ctx.strokeStyle = '#1a1f2a'; ctx.lineWidth = 1;
-  for (let i = 1; i < 16; i++) { ctx.beginPath(); ctx.moveTo(i * W / 16, 0); ctx.lineTo(i * W / 16, H); ctx.stroke(); }
-  for (let i = 1; i < 9; i++) { ctx.beginPath(); ctx.moveTo(0, i * H / 9); ctx.lineTo(W, i * H / 9); ctx.stroke(); }
   if (!S) return;
   S.surfaces.forEach((s, n) => {
     const p = s.pts, isSel = s.id === sel;
     ctx.beginPath();
     for (let i = 0; i < 4; i++) { const x = p[i*2] * W, y = p[i*2+1] * H; i ? ctx.lineTo(x, y) : ctx.moveTo(x, y); }
     ctx.closePath();
-    ctx.fillStyle = s.color + (isSel ? '55' : '22'); ctx.fill();
+    if (!GL.ok) { ctx.fillStyle = s.color + (isSel ? '55' : '22'); ctx.fill(); }
     ctx.lineWidth = (isSel ? 3 : 1.5) * dpr; ctx.strokeStyle = isSel ? '#00e5ff' : '#ffffff88'; ctx.stroke();
     const cx = (p[0]+p[2]+p[4]+p[6]) / 4 * W, cy = (p[1]+p[3]+p[5]+p[7]) / 4 * H;
+    ctx.shadowColor = '#000'; ctx.shadowBlur = 4 * dpr;
     ctx.fillStyle = s.visible ? '#fff' : '#777'; ctx.font = `${14*dpr}px system-ui`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-    ctx.fillText(String(n + 1), cx, cy);
+    ctx.fillText(String(n + 1), cx, cy); ctx.shadowBlur = 0;
     if (isSel) for (let i = 0; i < 4; i++) {
       const active = S.corner === i || S.corner === 4;
       ctx.beginPath(); ctx.arc(p[i*2] * W, p[i*2+1] * H, (active ? 11 : 8) * dpr, 0, 7);
@@ -195,6 +216,7 @@ cv.addEventListener('pointerdown', e => {
   if (!best) for (const s of [...S.surfaces].reverse()) if (inside(s.pts, x, y)) { best = { s, c: 4 }; break; }
   if (!best) return;
   sel = best.s.id;
+  outlinesOn();
   drag = { s: best.s, c: best.c, x, y, orig: best.s.pts.slice() };
   cv.setPointerCapture(e.pointerId);
   S.selected = sel; S.corner = best.c;
@@ -210,7 +232,22 @@ cv.addEventListener('pointermove', e => {
   draw(); push(drag.s);
 });
 
-function endDrag() { if (!drag) return; const s = drag.s; drag = null; push(s, true); }
+function endDrag() { if (!drag) return; const s = drag.s; drag = null; push(s, true); outlinesOffSoon(); }
+
+// outlines on the wall while dragging (like editing in Lazy Lighting), then hide again
+let autoEdit = false, offTimer = null;
+try { $('autoOut').checked = localStorage.getItem('lm_autoOut') !== '0'; } catch (e) {}
+$('autoOut').addEventListener('change', e => { try { localStorage.setItem('lm_autoOut', e.target.checked ? '1' : '0'); } catch (_) {} });
+function outlinesOn() {
+  clearTimeout(offTimer);
+  if (!$('autoOut').checked || (S && S.editing && !autoEdit)) return;
+  if (!autoEdit) { autoEdit = true; fetch('/api/global?edit=1', { method: 'POST' }); }
+}
+function outlinesOffSoon() {
+  clearTimeout(offTimer);
+  if (!autoEdit) return;
+  offTimer = setTimeout(() => { if (drag) return; autoEdit = false; api('global', { edit: 0 }); }, 1800);
+}
 cv.addEventListener('pointerup', endDrag);
 cv.addEventListener('pointercancel', endDrag);
 
@@ -283,8 +320,8 @@ document.querySelectorAll('.pad [data-d]').forEach(b => {
   let timer = null;
   const go = () => { const [dx, dy] = b.dataset.d.split(',').map(Number); api('nudge', { s: sel, dx: dx * stepPx, dy: dy * stepPx }); };
   const stop = () => { clearInterval(timer); timer = null; };
-  b.addEventListener('pointerdown', e => { e.preventDefault(); go(); stop(); timer = setInterval(go, 120); });
-  ['pointerup', 'pointerleave', 'pointercancel'].forEach(ev => b.addEventListener(ev, stop));
+  b.addEventListener('pointerdown', e => { e.preventDefault(); outlinesOn(); go(); stop(); timer = setInterval(go, 120); });
+  ['pointerup', 'pointerleave', 'pointercancel'].forEach(ev => b.addEventListener(ev, () => { if (timer) outlinesOffSoon(); stop(); }));
 });
 
 $('file').addEventListener('change', e => {
@@ -298,6 +335,104 @@ $('file').addEventListener('change', e => {
   x.onerror = () => { bar.style.display = 'none'; alert('Upload failed – check Wi-Fi'); };
   x.send(f);
 });
+
+// ---------- live preview: same shader the projector runs ----------
+const GL = { ok: false };
+(function () {
+  const gcv = $('gl'), gl = gcv.getContext('webgl', { premultipliedAlpha: false, antialias: true });
+  if (!gl) return;
+  const VS = 'attribute vec2 aPos; attribute vec3 aTex; varying vec3 vTex; void main(){ vTex=aTex; gl_Position=vec4(aPos,0.0,1.0); }';
+  const TEX_FS = 'precision mediump float; varying vec3 vTex; uniform sampler2D uTex; uniform float uOpacity;' +
+    'void main(){ vec2 uv=vTex.xy/vTex.z; vec4 c=texture2D(uTex,uv); gl_FragColor=vec4(c.rgb,c.a*uOpacity); }';
+  const AUTO = [1, 2, 3, 4, 5, 6, 7, 8, 11, 12, 13, 14, 15], UV = [0, 0, 1, 0, 1, 1, 0, 1];
+  const buf = gl.createBuffer(), media = {}, phase = {};
+  let fx = null, tx = null, last = performance.now(), clock = 0;
+
+  function build(fs) {
+    const mk = (t, src) => { const s = gl.createShader(t); gl.shaderSource(s, src); gl.compileShader(s); return s; };
+    const p = gl.createProgram();
+    gl.attachShader(p, mk(gl.VERTEX_SHADER, VS)); gl.attachShader(p, mk(gl.FRAGMENT_SHADER, fs)); gl.linkProgram(p);
+    if (!gl.getProgramParameter(p, gl.LINK_STATUS)) return null;
+    const u = n => gl.getUniformLocation(p, n);
+    return { p, aPos: gl.getAttribLocation(p, 'aPos'), aTex: gl.getAttribLocation(p, 'aTex'),
+      uTime: u('uTime'), uColor: u('uColor'), uOpacity: u('uOpacity'), uEffect: u('uEffect'), uTex: u('uTex') };
+  }
+  function qWeights(p) {
+    const [x0, y0, x1, y1, x2, y2, x3, y3] = p, ax = x2 - x0, ay = y2 - y0, bx = x3 - x1, by = y3 - y1, den = ax * by - ay * bx;
+    if (Math.abs(den) < 1e-9) return [1, 1, 1, 1];
+    const t = ((x1 - x0) * by - (y1 - y0) * bx) / den, s = ((x1 - x0) * ay - (y1 - y0) * ax) / den;
+    if (t <= 0 || t >= 1 || s <= 0 || s >= 1) return [1, 1, 1, 1];
+    const l02 = Math.hypot(ax, ay), l13 = Math.hypot(bx, by), d0 = t * l02, d2 = (1 - t) * l02, d1 = s * l13, d3 = (1 - s) * l13;
+    return [(d0 + d2) / d2, (d1 + d3) / d3, (d2 + d0) / d0, (d3 + d1) / d1];
+  }
+  function newTex() {
+    const t = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, t);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    return t;
+  }
+  function upload(t, el) { try { gl.bindTexture(gl.TEXTURE_2D, t); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, el); return true; } catch (e) { return false; } }
+  function mediaTex(name, type) {
+    let m = media[name];
+    if (!m) {
+      m = media[name] = { tex: newTex(), ready: false, type };
+      const src = '/media/' + encodeURIComponent(name);
+      if (type === 'VIDEO') {
+        const v = document.createElement('video');
+        v.muted = true; v.loop = true; v.playsInline = true; v.setAttribute('playsinline', ''); v.crossOrigin = 'anonymous';
+        v.src = src; v.play().catch(() => {});
+        m.el = v;
+      } else {
+        const img = new Image(); img.onload = () => { m.ready = upload(m.tex, img); }; img.src = src; m.el = img;
+      }
+    }
+    if (m.type === 'VIDEO' && m.el.readyState >= 2) m.ready = upload(m.tex, m.el);
+    m.used = true;
+    return m.ready ? m.tex : null;
+  }
+  function rgb(hex) { const n = parseInt(hex.slice(1), 16); return [(n >> 16 & 255) / 255, (n >> 8 & 255) / 255, (n & 255) / 255]; }
+
+  function loop(now) {
+    requestAnimationFrame(loop);
+    const dt = Math.min(0.1, (now - last) / 1000); last = now; clock += dt;
+    if (document.hidden) return;
+    gl.viewport(0, 0, gcv.width, gcv.height);
+    gl.clearColor(0, 0, 0, 1); gl.clear(gl.COLOR_BUFFER_BIT);
+    if (!S) return;
+    for (const k in media) media[k].used = false;
+    gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+    S.surfaces.forEach((s, idx) => {
+      phase[s.id] = ((phase[s.id] || 0) + dt * s.speed) % 36000;
+      if (S.blackout || !s.visible) return;
+      const p = s.pts, q = qWeights(p), d = [];
+      for (let i = 0; i < 4; i++) d.push(p[i * 2] * 2 - 1, 1 - p[i * 2 + 1] * 2, UV[i * 2] * q[i], UV[i * 2 + 1] * q[i], q[i]);
+      const tex = (!S.grid && s.type !== 'EFFECT' && s.media) ? mediaTex(s.media, s.type) : null;
+      const pr = tex ? tx : fx;
+      gl.useProgram(pr.p);
+      gl.bindBuffer(gl.ARRAY_BUFFER, buf); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(d), gl.DYNAMIC_DRAW);
+      gl.enableVertexAttribArray(pr.aPos); gl.vertexAttribPointer(pr.aPos, 2, gl.FLOAT, false, 20, 0);
+      gl.enableVertexAttribArray(pr.aTex); gl.vertexAttribPointer(pr.aTex, 3, gl.FLOAT, false, 20, 8);
+      if (tex) {
+        gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, tex); gl.uniform1i(pr.uTex, 0);
+      } else {
+        const e = S.grid || s.type !== 'EFFECT' ? 9
+          : S.autoShow ? AUTO[(Math.max(0, AUTO.indexOf(s.effect)) + Math.floor(clock / S.interval) + idx) % AUTO.length]
+          : s.effect;
+        gl.uniform1i(pr.uEffect, e); gl.uniform1f(pr.uTime, phase[s.id]); gl.uniform3fv(pr.uColor, rgb(s.color));
+      }
+      gl.uniform1f(pr.uOpacity, s.opacity);
+      gl.drawArrays(gl.TRIANGLE_FAN, 0, 4);
+    });
+    for (const k in media) { const m = media[k]; if (m.type === 'VIDEO') { if (m.used && m.el.paused) m.el.play().catch(() => {}); else if (!m.used && !m.el.paused) m.el.pause(); } }
+  }
+
+  fetch('/shader').then(r => r.text()).then(src => {
+    fx = build(src); tx = build(TEX_FS);
+    if (!fx || !tx) return;
+    GL.ok = true; draw();
+    requestAnimationFrame(loop);
+  }).catch(() => {});
+})();
 
 size(); poll();
 </script>

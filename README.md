@@ -34,11 +34,12 @@ remote page on any phone that is on the same Wi-Fi.
 | Edit | Hold OK | Open the menu |
 | Edit | BACK | Finish editing |
 
-## Phone remote
-Open the menu and choose **Phone remote** to see the address, for example
-`http://192.168.1.23:8080`. Open it in your phone's browser. The phone must be on the same
+## Edit live from your phone
+Scan the QR code on the projector when LumiMap starts, or open the menu and choose
+**Phone remote** to see the code and address, for example `http://192.168.1.23:8080`. Open it in your phone's browser. The phone must be on the same
 Wi-Fi as the projector. From that page you can:
-- drag corner dots with your finger, or drag a shape to move it
+- see a **live preview** of what's on the wall, including your videos and images, with a full-screen mode
+- drag corner dots with your finger while it projects. Outlines appear on the wall while you drag
 - use the nudge pad for 1, 5 or 20 px steps
 - pick visuals, colors, speed and brightness
 - **upload videos and images** (MP4, MKV, WEBM, MOV, JPG, PNG, WEBP)

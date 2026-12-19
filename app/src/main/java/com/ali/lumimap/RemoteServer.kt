@@ -60,13 +60,15 @@ class RemoteServer(private val act: MainActivity) {
         val method = parts[0]
         val target = parts[1]
         var length = 0L
+        var range: String? = null
         while (true) {
             val h = readLine(inp) ?: break
             if (h.isEmpty()) break
             val c = h.indexOf(':')
-            if (c > 0 && h.substring(0, c).trim().equals("content-length", ignoreCase = true)) {
-                length = h.substring(c + 1).trim().toLongOrNull() ?: 0L
-            }
+            if (c <= 0) continue
+            val key = h.substring(0, c).trim()
+            if (key.equals("content-length", ignoreCase = true)) length = h.substring(c + 1).trim().toLongOrNull() ?: 0L
+            if (key.equals("range", ignoreCase = true)) range = h.substring(c + 1).trim()
         }
         val qi = target.indexOf('?')
         val path = if (qi >= 0) target.substring(0, qi) else target
@@ -78,6 +80,8 @@ class RemoteServer(private val act: MainActivity) {
                     val html = act.assets.open("remote.html").use { it.readBytes() }
                     send(out, 200, "text/html; charset=utf-8", html)
                 }
+                path == "/shader" -> send(out, 200, "text/plain; charset=utf-8", Shaders.EFFECT_FS.trimStart().toByteArray())
+                path.startsWith("/media/") -> serveMedia(out, URLDecoder.decode(path.removePrefix("/media/"), "UTF-8"), range)
                 path == "/api/upload" && method == "POST" -> {
                     val name = upload(inp, length, query["name"])
                     act.onMediaUploaded(query["s"]?.toIntOrNull(), name)
@@ -158,6 +162,51 @@ class RemoteServer(private val act: MainActivity) {
             put("media", JSONArray(Media.files()))
             put("slots", JSONArray(act.slotInfo()))
         }
+    }
+
+    /** Streams a media file to the phone preview, with Range support so phone browsers can play videos. */
+    private fun serveMedia(out: OutputStream, rawName: String, range: String?) {
+        val name = Media.safeName(rawName)
+        val f = File(Scene.mediaDir, name)
+        val type = Media.typeOf(name)
+        if (type == null || !f.isFile) { send(out, 404, "text/plain", "not found".toByteArray()); return }
+        val ext = name.substringAfterLast('.').lowercase()
+        val mime = when (ext) {
+            "mp4", "m4v" -> "video/mp4"; "webm" -> "video/webm"; "mkv" -> "video/x-matroska"; "mov" -> "video/quicktime"
+            "3gp" -> "video/3gpp"; "ts" -> "video/mp2t"; "png" -> "image/png"; "webp" -> "image/webp"
+            "gif" -> "image/gif"; "bmp" -> "image/bmp"; else -> "image/jpeg"
+        }
+        val total = f.length()
+        var start = 0L
+        var end = total - 1
+        var partial = false
+        val m = range?.let { Regex("bytes=(\\d*)-(\\d*)").find(it) }
+        if (m != null && total > 0) {
+            val a = m.groupValues[1]; val b = m.groupValues[2]
+            if (a.isNotEmpty()) { start = a.toLong(); if (b.isNotEmpty()) end = minOf(b.toLong(), total - 1) }
+            else if (b.isNotEmpty()) start = maxOf(0L, total - b.toLong())
+            if (start > end) { send(out, 416, "text/plain", ByteArray(0)); return }
+            partial = true
+        }
+        val len = end - start + 1
+        val head = StringBuilder()
+        head.append(if (partial) "HTTP/1.1 206 Partial Content\r\n" else "HTTP/1.1 200 OK\r\n")
+        head.append("Content-Type: $mime\r\nContent-Length: $len\r\nAccept-Ranges: bytes\r\n")
+        if (partial) head.append("Content-Range: bytes $start-$end/$total\r\n")
+        head.append("Cache-Control: max-age=3600\r\nConnection: close\r\n\r\n")
+        out.write(head.toString().toByteArray())
+        java.io.RandomAccessFile(f, "r").use { raf ->
+            raf.seek(start)
+            val buf = ByteArray(1 shl 16)
+            var left = len
+            while (left > 0) {
+                val n = raf.read(buf, 0, minOf(buf.size.toLong(), left).toInt())
+                if (n < 0) break
+                out.write(buf, 0, n)
+                left -= n
+            }
+        }
+        out.flush()
     }
 
     private fun upload(inp: InputStream, length: Long, rawName: String?): String {

@@ -5,6 +5,7 @@ import android.app.AlertDialog
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
+import android.graphics.Bitmap
 import android.graphics.Color
 import android.net.Uri
 import android.opengl.GLSurfaceView
@@ -17,8 +18,13 @@ import android.view.KeyEvent
 import android.view.View
 import android.view.WindowManager
 import android.widget.FrameLayout
+import android.widget.ImageView
+import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
+import com.google.zxing.BarcodeFormat
+import com.google.zxing.EncodeHintType
+import com.google.zxing.qrcode.QRCodeWriter
 import org.json.JSONObject
 import java.io.File
 import java.net.Inet4Address
@@ -29,6 +35,9 @@ class MainActivity : Activity() {
 
     private lateinit var glView: GLSurfaceView
     private lateinit var hud: TextView
+    private lateinit var qrBox: LinearLayout
+    private lateinit var qrView: ImageView
+    private var qrUrl = ""
     private val renderer = MapRenderer()
     private lateinit var server: RemoteServer
     private val handler = Handler(Looper.getMainLooper())
@@ -76,11 +85,31 @@ class MainActivity : Activity() {
             FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT,
             Gravity.TOP or Gravity.START
         ).apply { setMargins(40, 40, 40, 40) })
+        // QR code so a phone can open the live editor in one scan
+        qrView = ImageView(this)
+        val qrLabel = TextView(this).apply {
+            text = "Scan to edit\nfrom your phone"
+            setTextColor(Color.WHITE); textSize = 13f; gravity = Gravity.CENTER
+            setPadding(0, 10, 0, 0)
+        }
+        qrBox = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_HORIZONTAL
+            setBackgroundColor(0xC0000000.toInt())
+            setPadding(18, 18, 18, 14)
+            visibility = View.GONE
+            addView(qrView, LinearLayout.LayoutParams(220, 220))
+            addView(qrLabel)
+        }
+        root.addView(qrBox, FrameLayout.LayoutParams(
+            FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT,
+            Gravity.TOP or Gravity.END
+        ).apply { setMargins(40, 40, 40, 40) })
         setContentView(root)
 
         server = RemoteServer(this)
         server.start()
-        hintUntil = System.currentTimeMillis() + 12000
+        hintUntil = System.currentTimeMillis() + 30000
         handler.post(tick)
     }
 
@@ -132,13 +161,27 @@ class MainActivity : Activity() {
                 Scene.editing -> "No surfaces yet. Hold OK → Add surface"
                 System.currentTimeMillis() < hintUntil ->
                     "LumiMap  •  OK: menu   ◀ ▶: change visual   ▲ ▼: pick surface\n" +
-                    "Phone remote: ${remoteUrl()}"
+                    "Edit live from your phone: scan the code or open ${remoteUrl()}"
                 else -> null
             }
         }
         if (text == null) hud.visibility = View.GONE
         else { hud.text = text; hud.visibility = View.VISIBLE }
+
+        val showQr = System.currentTimeMillis() < hintUntil && localIp() != null
+        if (showQr) {
+            val url = remoteUrl()
+            if (url != qrUrl) { qrUrl = url; qrView.setImageBitmap(qrBitmap(url, 440)) }
+        }
+        qrBox.visibility = if (showQr) View.VISIBLE else View.GONE
     }
+
+    private fun qrBitmap(text: String, size: Int): Bitmap? = try {
+        val m = QRCodeWriter().encode(text, BarcodeFormat.QR_CODE, size, size, mapOf(EncodeHintType.MARGIN to 1))
+        val px = IntArray(size * size)
+        for (y in 0 until size) for (x in 0 until size) px[y * size + x] = if (m.get(x, y)) Color.BLACK else Color.WHITE
+        Bitmap.createBitmap(px, size, size, Bitmap.Config.ARGB_8888)
+    } catch (e: Exception) { null }
 
     private fun toast(msg: String) = runOnUiThread { Toast.makeText(this, msg, Toast.LENGTH_SHORT).show() }
 
@@ -380,10 +423,24 @@ class MainActivity : Activity() {
     }
 
     private fun showRemoteInfo() {
+        val url = remoteUrl()
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_HORIZONTAL
+            setPadding(40, 20, 40, 10)
+            qrBitmap(url, 480)?.let { bmp ->
+                addView(ImageView(context).apply { setImageBitmap(bmp) }, LinearLayout.LayoutParams(320, 320))
+            }
+            addView(TextView(context).apply {
+                text = "Scan with a phone on the same Wi-Fi, or open\n$url\n\n" +
+                        "Edit the mapping live while it projects: drag corners, pick visuals, upload videos and images."
+                setTextColor(Color.WHITE); textSize = 15f; gravity = Gravity.CENTER
+                setPadding(0, 24, 0, 0)
+            })
+        }
         AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
-            .setTitle("Phone remote")
-            .setMessage("On a phone connected to the same Wi-Fi, open:\n\n${remoteUrl()}\n\n" +
-                    "Drag corners with your finger, pick visuals and upload your own videos and images.")
+            .setTitle("Edit from your phone")
+            .setView(box)
             .setPositiveButton("OK", null)
             .show()
             .setOnDismissListener { hideSystemUi() }
