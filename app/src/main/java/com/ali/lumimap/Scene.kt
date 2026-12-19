@@ -4,17 +4,21 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 
-enum class ContentType { EFFECT, IMAGE, VIDEO }
+enum class ContentType { EFFECT, IMAGE, VIDEO, TEXT }
 
 object Effects {
     val names = listOf(
         "Solid color", "Rainbow flow", "Plasma", "Pulse", "Scan line", "Neon edges",
         "Waves", "Fire", "Checker flip", "Alignment grid", "Strobe", "Sparkle",
-        "Radial burst", "Fill up", "Digital rain", "Color cycle"
+        "Radial burst", "Fill up", "Digital rain", "Color cycle",
+        "🎉 Confetti", "🎈 Balloons", "🎆 Fireworks", "🕯 Candles", "💡 Party lights", "🎁 Gift wrap"
     )
     const val GRID = 9
     /** Effects used by Auto show (no grid, strobe or plain color). */
     val auto = intArrayOf(1, 2, 3, 4, 5, 6, 7, 8, 11, 12, 13, 14, 15)
+    /** Birthday pack, used by Auto show in party mode. */
+    val birthday = intArrayOf(16, 17, 18, 19, 20, 21)
+    val TEXT_STYLES = listOf("Your color (pulsing)", "Rainbow")
 }
 
 val CORNER_NAMES = listOf("Top-left", "Top-right", "Bottom-right", "Bottom-left", "Whole surface")
@@ -31,6 +35,7 @@ class Surface(var id: Int) {
     var type = ContentType.EFFECT
     var effect = 1
     var media: String? = null
+    var text: String? = null
     var color = 0x00E5FF
     var speed = 1f
     var opacity = 1f
@@ -44,7 +49,7 @@ class Surface(var id: Int) {
 
     fun copyFrom(o: Surface) {
         o.pts.copyInto(pts)
-        type = o.type; effect = o.effect; media = o.media; color = o.color
+        type = o.type; effect = o.effect; media = o.media; text = o.text; color = o.color
         speed = o.speed; opacity = o.opacity; visible = o.visible
     }
 
@@ -52,6 +57,7 @@ class Surface(var id: Int) {
         ContentType.EFFECT -> Effects.names.getOrElse(effect) { "Visual" }
         ContentType.IMAGE -> "Image: ${media ?: "-"}"
         ContentType.VIDEO -> "Video: ${media ?: "-"}"
+        ContentType.TEXT -> "Text: ${(text ?: "").replace("\n", " ")}"
     }
 
     fun toJson(): JSONObject = JSONObject().apply {
@@ -60,6 +66,7 @@ class Surface(var id: Int) {
         put("type", type.name)
         put("effect", effect)
         put("media", media ?: JSONObject.NULL)
+        put("text", text ?: JSONObject.NULL)
         put("color", colorHex(color))
         put("speed", speed.toDouble())
         put("opacity", opacity.toDouble())
@@ -79,7 +86,9 @@ class Surface(var id: Int) {
             s.speed = o.optDouble("speed", 1.0).toFloat().coerceIn(0f, 10f)
             s.opacity = o.optDouble("opacity", 1.0).toFloat().coerceIn(0f, 1f)
             s.visible = o.optBoolean("visible", true)
-            if (s.type != ContentType.EFFECT && s.media == null) s.type = ContentType.EFFECT
+            s.text = if (o.isNull("text")) null else o.optString("text", "").ifEmpty { null }
+            if ((s.type == ContentType.IMAGE || s.type == ContentType.VIDEO) && s.media == null) s.type = ContentType.EFFECT
+            if (s.type == ContentType.TEXT && s.text == null) s.type = ContentType.EFFECT
             return s
         }
     }
@@ -97,6 +106,7 @@ object Scene {
     var autoShow = false
     var autoInterval = 8f
     var videoSound = false
+    var party = false       // Auto show uses the birthday pack
     var nextId = 1
     @Volatile var revision = 0L
     var mediaDir: File = File(".")
@@ -155,6 +165,53 @@ object Scene {
         put("autoShow", autoShow)
         put("interval", autoInterval.toDouble())
         put("sound", videoSound)
+        put("party", party)
+    }
+
+    fun autoList(): IntArray = if (party) Effects.birthday else Effects.auto
+
+    /** Puts text on a surface (style 0 = color, 1 = rainbow). */
+    fun setText(s: Surface, text: String, style: Int = 1) {
+        if (text.isBlank()) return
+        s.text = text.take(120)
+        s.type = ContentType.TEXT
+        s.effect = style.coerceIn(0, 1)
+        changed()
+    }
+
+    /**
+     * One-click birthday show. Keeps every existing surface and its corners, gives them
+     * birthday visuals, and adds a "Happy Birthday" text surface in the middle.
+     */
+    fun birthdayParty(name: String?) {
+        val who = name?.trim()?.take(40).orEmpty()
+        val message = if (who.isEmpty()) "Happy Birthday!" else "Happy Birthday\n$who!"
+        val visualSurfaces = surfaces.filter { it.type != ContentType.TEXT }
+        if (visualSurfaces.isEmpty()) {
+            val bg = add()
+            floatArrayOf(0f, 0f, 1f, 0f, 1f, 1f, 0f, 1f).copyInto(bg.pts)
+        }
+        val palette = intArrayOf(0xFF3CAC, 0xFFD600, 0x00E5FF, 0x9B30FF, 0x20FF50, 0xFF7A00)
+        surfaces.filter { it.type != ContentType.TEXT }.forEachIndexed { i, s ->
+            s.type = ContentType.EFFECT
+            s.effect = Effects.birthday[i % Effects.birthday.size]
+            s.color = palette[i % palette.size]
+            s.visible = true
+        }
+        val existing = surfaces.firstOrNull { it.type == ContentType.TEXT }
+        val t = existing ?: Surface(nextId++).also {
+            floatArrayOf(0.18f, 0.32f, 0.82f, 0.32f, 0.82f, 0.68f, 0.18f, 0.68f).copyInto(it.pts)
+            surfaces.add(it)
+        }
+        setText(t, message, 1)
+        t.visible = true
+        selected = surfaces.indexOf(t)
+        party = true
+        autoShow = true
+        autoInterval = 10f
+        blackout = false
+        gridAll = false
+        changed()
     }
 
     fun loadJson(o: JSONObject) {
@@ -168,6 +225,7 @@ object Scene {
         autoShow = o.optBoolean("autoShow", false)
         autoInterval = o.optDouble("interval", 8.0).toFloat().coerceIn(2f, 120f)
         videoSound = o.optBoolean("sound", false)
+        party = o.optBoolean("party", false)
         changed()
     }
 }

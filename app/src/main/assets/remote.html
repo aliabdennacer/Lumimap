@@ -27,6 +27,10 @@
   .cvwrap { position:relative; width:100%; }
   .rotate { display:none; position:absolute; top:10px; left:0; right:0; text-align:center; color:var(--mut); font-size:12px; pointer-events:none; }
   @media (orientation:portrait) { .stage.fs .rotate { display:block; } }
+  .inp { flex:1; min-width:0; width:100%; background:#0f131b; color:var(--txt); border:1px solid #2f3747; border-radius:10px; padding:10px 12px; font:inherit; resize:vertical; }
+  .inp:focus { outline:none; border-color:var(--acc); }
+  .bday { background:linear-gradient(135deg,rgba(255,60,172,.16),rgba(255,214,0,.10) 60%,rgba(0,229,255,.10)); border-color:#4a2a44; }
+  button.party { background:linear-gradient(90deg,#ff3cac,#ffb000); color:#1a0010; border:0; font-weight:700; }
   label.chk { display:flex; gap:8px; align-items:center; color:var(--mut); font-size:13px; margin-top:8px; }
   label.chk input { accent-color:var(--acc); width:18px; height:18px; }
   .hint { color:var(--mut); font-size:12px; margin:6px 2px 0; }
@@ -84,6 +88,25 @@
         <button data-d="-1,0">◀</button><button id="stepBtn" onclick="cycleStep()">1px</button><button data-d="1,0">▶</button>
         <span></span><button data-d="0,1">▼</button><span></span>
       </div>
+    </div>
+  </section>
+
+  <section class="bday">
+    <h3>🎂 Birthday</h3>
+    <div class="row">
+      <input id="bdName" class="inp" placeholder="Whose birthday? e.g. Ali" maxlength="40">
+      <button class="party" onclick="startParty()">🎉 Start party</button>
+    </div>
+    <div class="hint" style="margin-top:8px">Fills your surfaces with confetti, balloons, fireworks, candles and party lights, adds a "Happy Birthday" sign and starts a birthday auto show. Your corners stay where they are.</div>
+  </section>
+
+  <section>
+    <h3>Text on this surface</h3>
+    <textarea id="txt" class="inp" rows="2" maxlength="120" placeholder="Happy Birthday!&#10;Second line…"></textarea>
+    <div class="row" style="margin-top:8px">
+      <button onclick="sendText()">🔤 Show text</button>
+      <button id="st1" onclick="api('set',{s:sel,style:1})">🌈 Rainbow</button>
+      <button id="st0" onclick="api('set',{s:sel,style:0})">🎨 Surface color</button>
     </div>
   </section>
 
@@ -287,10 +310,13 @@ function render() {
   $('media').innerHTML = S.media.length ? S.media.map(m =>
     `<button class="${s && s.media === m && s.type !== 'EFFECT' ? 'sel' : ''}" onclick="api('set',{s:sel,media:'${esc(m)}'})">${/\.(mp4|m4v|mkv|webm|mov|3gp|ts)$/i.test(m) ? '🎬' : '🖼'} ${esc(m)}</button>`).join('')
     : '<span class="hint">Nothing uploaded yet.</span>';
-  const g = [['edit', 'Outlines on projector', S.editing], ['grid', 'Alignment grid', S.grid], ['auto', 'Auto show', S.autoShow],
+  const g = [['edit', 'Outlines on projector', S.editing], ['grid', 'Alignment grid', S.grid], ['auto', 'Auto show', S.autoShow], ['party', '🎂 Birthday-only auto show', S.party],
              ['blackout', 'Blackout', S.blackout], ['sound', 'Video sound', S.sound]];
   $('globals').innerHTML = g.map(([k, n, v]) =>
     `<button class="${v ? 'on' : ''}" onclick="api('global',{${k}:${v ? 0 : 1}})">${n}</button>`).join('');
+  if (s && document.activeElement !== $('txt') && s.type === 'TEXT') $('txt').value = s.text || '';
+  $('st1').className = s && s.type === 'TEXT' && s.effect === 1 ? 'sel' : '';
+  $('st0').className = s && s.type === 'TEXT' && s.effect === 0 ? 'sel' : '';
   if (document.activeElement !== $('interval')) $('interval').value = S.interval;
   $('intv').textContent = Math.round(S.interval) + 's';
   $('slots').innerHTML = S.slots.map((has, i) =>
@@ -299,6 +325,10 @@ function render() {
 }
 
 function esc(t) { return String(t).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
+function startParty() {
+  api('birthday', { name: $('bdName').value.trim() }).then(() => { const t = cur(); if (t && t.type === 'TEXT') $('txt').value = t.text || ''; });
+}
+function sendText() { const t = $('txt').value.trim(); if (t) api('set', { s: sel, text: t }); }
 function pick(id) { sel = id; api('select', { s: id }); }
 function toggleVisible() { const s = cur(); if (s) api('set', { s: sel, visible: s.visible ? 0 : 1 }); }
 function cycleStep() { stepPx = stepPx === 1 ? 5 : stepPx === 5 ? 20 : 1; $('stepBtn').textContent = stepPx + 'px'; }
@@ -344,9 +374,10 @@ const GL = { ok: false };
   const VS = 'attribute vec2 aPos; attribute vec3 aTex; varying vec3 vTex; void main(){ vTex=aTex; gl_Position=vec4(aPos,0.0,1.0); }';
   const TEX_FS = 'precision mediump float; varying vec3 vTex; uniform sampler2D uTex; uniform float uOpacity;' +
     'void main(){ vec2 uv=vTex.xy/vTex.z; vec4 c=texture2D(uTex,uv); gl_FragColor=vec4(c.rgb,c.a*uOpacity); }';
-  const AUTO = [1, 2, 3, 4, 5, 6, 7, 8, 11, 12, 13, 14, 15], UV = [0, 0, 1, 0, 1, 1, 0, 1];
+  const AUTO = [1, 2, 3, 4, 5, 6, 7, 8, 11, 12, 13, 14, 15], BDAY = [16, 17, 18, 19, 20, 21], UV = [0, 0, 1, 0, 1, 1, 0, 1];
   const buf = gl.createBuffer(), media = {}, phase = {};
-  let fx = null, tx = null, last = performance.now(), clock = 0;
+  const texts = {};
+  let fx = null, tx = null, txp = null, last = performance.now(), clock = 0;
 
   function build(fs) {
     const mk = (t, src) => { const s = gl.createShader(t); gl.shaderSource(s, src); gl.compileShader(s); return s; };
@@ -390,6 +421,27 @@ const GL = { ok: false };
     m.used = true;
     return m.ready ? m.tex : null;
   }
+  function textTex(s) {
+    const p = s.pts, W = gcv.width, H = gcv.height;
+    const w = (Math.hypot(p[2] - p[0], p[3] - p[1]) + Math.hypot(p[4] - p[6], p[5] - p[7])) / 2 * W;
+    const h = (Math.hypot(p[6] - p[0], p[7] - p[1]) + Math.hypot(p[4] - p[2], p[5] - p[3])) / 2 * H;
+    const asp = Math.max(1, Math.min(40, Math.floor((h < 1 ? 4 : w / h) * 4))) / 4;
+    const key = s.text + '|' + asp;
+    let e = texts[s.id];
+    if (e && e.key === key) return e.tex;
+    const c = document.createElement('canvas'), ch = 256, cw = Math.max(128, Math.min(1024, Math.round(ch * asp)));
+    c.width = cw; c.height = ch;
+    const x = c.getContext('2d'), lines = s.text.split('\n').map(l => l.trim()).filter(Boolean);
+    if (!lines.length) lines.push(' ');
+    x.font = 'bold 100px system-ui, sans-serif';
+    const widest = Math.max(1, ...lines.map(l => x.measureText(l).width));
+    const size = Math.min(100 * cw * 0.9 / widest, ch * 0.86 / (lines.length * 1.18)), lh = size * 1.18;
+    x.font = `bold ${size}px system-ui, sans-serif`; x.fillStyle = '#fff'; x.textAlign = 'center'; x.textBaseline = 'middle';
+    lines.forEach((l, i) => x.fillText(l, cw / 2, ch / 2 + (i - (lines.length - 1) / 2) * lh));
+    if (!e) e = texts[s.id] = { tex: newTex() };
+    e.key = key; upload(e.tex, c);
+    return e.tex;
+  }
   function rgb(hex) { const n = parseInt(hex.slice(1), 16); return [(n >> 16 & 255) / 255, (n >> 8 & 255) / 255, (n & 255) / 255]; }
 
   function loop(now) {
@@ -406,17 +458,21 @@ const GL = { ok: false };
       if (S.blackout || !s.visible) return;
       const p = s.pts, q = qWeights(p), d = [];
       for (let i = 0; i < 4; i++) d.push(p[i * 2] * 2 - 1, 1 - p[i * 2 + 1] * 2, UV[i * 2] * q[i], UV[i * 2 + 1] * q[i], q[i]);
-      const tex = (!S.grid && s.type !== 'EFFECT' && s.media) ? mediaTex(s.media, s.type) : null;
-      const pr = tex ? tx : fx;
+      const isText = !S.grid && s.type === 'TEXT' && s.text && txp;
+      const tex = isText ? textTex(s) : (!S.grid && (s.type === 'IMAGE' || s.type === 'VIDEO') && s.media) ? mediaTex(s.media, s.type) : null;
+      const pr = isText ? txp : tex ? tx : fx;
       gl.useProgram(pr.p);
       gl.bindBuffer(gl.ARRAY_BUFFER, buf); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(d), gl.DYNAMIC_DRAW);
       gl.enableVertexAttribArray(pr.aPos); gl.vertexAttribPointer(pr.aPos, 2, gl.FLOAT, false, 20, 0);
       gl.enableVertexAttribArray(pr.aTex); gl.vertexAttribPointer(pr.aTex, 3, gl.FLOAT, false, 20, 8);
-      if (tex) {
+      if (isText) {
+        gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, tex); gl.uniform1i(pr.uTex, 0);
+        gl.uniform1i(pr.uEffect, s.effect === 0 ? 0 : 1); gl.uniform1f(pr.uTime, phase[s.id]); gl.uniform3fv(pr.uColor, rgb(s.color));
+      } else if (tex) {
         gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, tex); gl.uniform1i(pr.uTex, 0);
       } else {
         const e = S.grid || s.type !== 'EFFECT' ? 9
-          : S.autoShow ? AUTO[(Math.max(0, AUTO.indexOf(s.effect)) + Math.floor(clock / S.interval) + idx) % AUTO.length]
+          : S.autoShow ? (L => L[(Math.max(0, L.indexOf(s.effect)) + Math.floor(clock / S.interval) + idx) % L.length])(S.party ? BDAY : AUTO)
           : s.effect;
         gl.uniform1i(pr.uEffect, e); gl.uniform1f(pr.uTime, phase[s.id]); gl.uniform3fv(pr.uColor, rgb(s.color));
       }
@@ -429,6 +485,7 @@ const GL = { ok: false };
   fetch('/shader').then(r => r.text()).then(src => {
     fx = build(src); tx = build(TEX_FS);
     if (!fx || !tx) return;
+    fetch('/shader-text').then(r => r.text()).then(t => { txp = build(t); }).catch(() => {});
     GL.ok = true; draw();
     requestAnimationFrame(loop);
   }).catch(() => {});

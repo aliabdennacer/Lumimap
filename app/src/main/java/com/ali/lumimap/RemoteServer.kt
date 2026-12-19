@@ -80,6 +80,7 @@ class RemoteServer(private val act: MainActivity) {
                     val html = act.assets.open("remote.html").use { it.readBytes() }
                     send(out, 200, "text/html; charset=utf-8", html)
                 }
+                path == "/shader-text" -> send(out, 200, "text/plain; charset=utf-8", Shaders.TEXT_FS.trimStart().toByteArray())
                 path == "/shader" -> send(out, 200, "text/plain; charset=utf-8", Shaders.EFFECT_FS.trimStart().toByteArray())
                 path.startsWith("/media/") -> serveMedia(out, URLDecoder.decode(path.removePrefix("/media/"), "UTF-8"), range)
                 path == "/api/upload" && method == "POST" -> {
@@ -122,6 +123,7 @@ class RemoteServer(private val act: MainActivity) {
                     Scene.nudge(s, Scene.corner, dx, dy)
                 }
                 "add" -> Scene.add()
+                "birthday" -> Scene.birthdayParty(q["name"])
                 "dup" -> s?.let { Scene.duplicate(it) }
                 "delete" -> s?.let { Scene.remove(it) }
                 "reset" -> s?.resetRect()
@@ -131,12 +133,15 @@ class RemoteServer(private val act: MainActivity) {
                     q["speed"]?.toFloatOrNull()?.let { s.speed = it.coerceIn(0f, 10f) }
                     q["opacity"]?.toFloatOrNull()?.let { s.opacity = it.coerceIn(0f, 1f) }
                     q["visible"]?.let { s.visible = it == "1" || it == "true" }
+                    q["text"]?.let { tx -> if (tx.isNotBlank()) Scene.setText(s, tx, q["style"]?.toIntOrNull() ?: if (s.type == ContentType.TEXT) s.effect else 1) }
+                    q["style"]?.toIntOrNull()?.let { if (s.type == ContentType.TEXT) s.effect = it.coerceIn(0, 1) }
                     q["media"]?.let { m -> if (File(Scene.mediaDir, Media.safeName(m)).exists()) Media.assign(s.id, Media.safeName(m)) }
                 }
                 "global" -> {
                     q["edit"]?.let { Scene.editing = it == "1" }
                     q["grid"]?.let { Scene.gridAll = it == "1" }
                     q["auto"]?.let { Scene.autoShow = it == "1" }
+                    q["party"]?.let { Scene.party = it == "1" }
                     q["blackout"]?.let { Scene.blackout = it == "1" }
                     q["sound"]?.let { Scene.videoSound = it == "1" }
                     q["interval"]?.toFloatOrNull()?.let { Scene.autoInterval = it.coerceIn(2f, 120f) }
@@ -159,6 +164,7 @@ class RemoteServer(private val act: MainActivity) {
             put("blackout", Scene.blackout)
             put("grid", Scene.gridAll)
             put("effects", JSONArray(Effects.names))
+            put("birthdayEffects", JSONArray(Effects.birthday.toList()))
             put("media", JSONArray(Media.files()))
             put("slots", JSONArray(act.slotInfo()))
         }

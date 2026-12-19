@@ -2,6 +2,9 @@ package com.ali.lumimap
 
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.Typeface
 import android.graphics.SurfaceTexture
 import android.media.MediaPlayer
 import android.opengl.GLES11Ext
@@ -37,6 +40,7 @@ class MapRenderer : GLSurfaceView.Renderer {
     }
 
     private class ImageSlot(val name: String, val tex: Int)
+    private class TextSlot(val key: String, val tex: Int)
 
     private class VideoSlot(val name: String, file: File, sound: Boolean) {
         val tex: Int
@@ -99,6 +103,7 @@ class MapRenderer : GLSurfaceView.Renderer {
     private lateinit var effectProg: Prog
     private lateinit var imageProg: Prog
     private lateinit var videoProg: Prog
+    private lateinit var textProg: Prog
     private lateinit var lineProg: Prog
 
     private var width = 1920
@@ -112,15 +117,18 @@ class MapRenderer : GLSurfaceView.Renderer {
 
     private val images = HashMap<Int, ImageSlot>()
     private val videos = HashMap<Int, VideoSlot>()
+    private val texts = HashMap<Int, TextSlot>()
 
     override fun onSurfaceCreated(gl: GL10?, config: EGLConfig?) {
         // A fresh GL context: old textures are gone.
         videos.values.forEach { it.release(false) }
         videos.clear()
         images.clear()
+        texts.clear()
         effectProg = Prog(buildProgram(Shaders.QUAD_VS, Shaders.EFFECT_FS))
         imageProg = Prog(buildProgram(Shaders.QUAD_VS, Shaders.IMAGE_FS))
         videoProg = Prog(buildProgram(Shaders.QUAD_VS, Shaders.VIDEO_FS))
+        textProg = Prog(buildProgram(Shaders.QUAD_VS, Shaders.TEXT_FS))
         lineProg = Prog(buildProgram(Shaders.LINE_VS, Shaders.LINE_FS))
         GLES20.glClearColor(0f, 0f, 0f, 1f)
     }
@@ -174,6 +182,16 @@ class MapRenderer : GLSurfaceView.Renderer {
             } else {
                 images.remove(s.id)?.let { deleteTex(it.tex) }
             }
+            if (s.type == ContentType.TEXT && s.text != null) {
+                val key = s.text + "|" + aspectBucket(s)
+                val cur = texts[s.id]
+                if (cur == null || cur.key != key) {
+                    cur?.let { deleteTex(it.tex) }
+                    texts[s.id] = TextSlot(key, makeTextTexture(s.text!!, aspectBucket(s) / 4f))
+                }
+            } else {
+                texts.remove(s.id)?.let { deleteTex(it.tex) }
+            }
             if (s.type == ContentType.VIDEO && name != null) {
                 var cur = videos[s.id]
                 if (cur == null || cur.name != name) {
@@ -189,6 +207,8 @@ class MapRenderer : GLSurfaceView.Renderer {
         }
         val itI = images.entries.iterator()
         while (itI.hasNext()) { val e = itI.next(); if (e.key !in live) { deleteTex(e.value.tex); itI.remove() } }
+        val itT = texts.entries.iterator()
+        while (itT.hasNext()) { val e = itT.next(); if (e.key !in live) { deleteTex(e.value.tex); itT.remove() } }
         val itV = videos.entries.iterator()
         while (itV.hasNext()) { val e = itV.next(); if (e.key !in live) { e.value.release(true); itV.remove() } }
     }
@@ -217,6 +237,49 @@ class MapRenderer : GLSurfaceView.Renderer {
         }
     }
 
+    /** Surface width/height on screen, in quarter steps, so text isn't squashed. */
+    private fun aspectBucket(s: Surface): Int {
+        val p = s.pts
+        val w = (hypot(p[2] - p[0], p[3] - p[1]) + hypot(p[4] - p[6], p[5] - p[7])) / 2f * width
+        val h = (hypot(p[6] - p[0], p[7] - p[1]) + hypot(p[4] - p[2], p[5] - p[3])) / 2f * height
+        val a = if (h < 1f) 4f else (w / h)
+        return (a * 4f).toInt().coerceIn(1, 40)
+    }
+
+    private fun makeTextTexture(text: String, aspect: Float): Int = try {
+        val h = 512
+        val w = (h * aspect).toInt().coerceIn(256, 2048)
+        val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        val c = Canvas(bmp)
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = android.graphics.Color.WHITE
+            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+            textAlign = Paint.Align.CENTER
+        }
+        val lines = text.split("\n").map { it.trim() }.filter { it.isNotEmpty() }.ifEmpty { listOf(" ") }
+        paint.textSize = 100f
+        val widest = lines.maxOf { paint.measureText(it) }.coerceAtLeast(1f)
+        val byWidth = 100f * (w * 0.9f) / widest
+        val byHeight = (h * 0.86f) / (lines.size * 1.18f)
+        paint.textSize = minOf(byWidth, byHeight)
+        val lineH = paint.textSize * 1.18f
+        val fm = paint.fontMetrics
+        var y = h / 2f - lineH * (lines.size - 1) / 2f - (fm.ascent + fm.descent) / 2f
+        for (l in lines) { c.drawText(l, w / 2f, y, paint); y += lineH }
+        val ids = IntArray(1)
+        GLES20.glGenTextures(1, ids, 0)
+        GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, ids[0])
+        GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MIN_FILTER, GLES20.GL_LINEAR)
+        GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MAG_FILTER, GLES20.GL_LINEAR)
+        GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_WRAP_S, GLES20.GL_CLAMP_TO_EDGE)
+        GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_WRAP_T, GLES20.GL_CLAMP_TO_EDGE)
+        GLUtils.texImage2D(GLES20.GL_TEXTURE_2D, 0, bmp, 0)
+        bmp.recycle()
+        ids[0]
+    } catch (e: Throwable) {
+        Log.e(TAG, "text texture", e); 0
+    }
+
     private fun deleteTex(t: Int) { if (t != 0) GLES20.glDeleteTextures(1, intArrayOf(t), 0) }
 
     // ---------- drawing ----------
@@ -231,6 +294,7 @@ class MapRenderer : GLSurfaceView.Renderer {
         quadBuf.position(0)
 
         val img = images[s.id]
+        val txt = texts[s.id]
         val vid = videos[s.id]
         val p: Prog
         when {
@@ -240,6 +304,21 @@ class MapRenderer : GLSurfaceView.Renderer {
                 GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
                 GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, img.tex)
                 GLES20.glUniform1i(p.uTex, 0)
+            }
+            !Scene.gridAll && s.type == ContentType.TEXT && txt != null && txt.tex != 0 -> {
+                p = textProg
+                GLES20.glUseProgram(p.id)
+                GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
+                GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, txt.tex)
+                GLES20.glUniform1i(p.uTex, 0)
+                GLES20.glUniform1i(p.uEffect, s.effect.coerceIn(0, 1))
+                GLES20.glUniform1f(p.uTime, s.phase)
+                GLES20.glUniform3f(
+                    p.uColor,
+                    ((s.color shr 16) and 0xFF) / 255f,
+                    ((s.color shr 8) and 0xFF) / 255f,
+                    (s.color and 0xFF) / 255f
+                )
             }
             !Scene.gridAll && s.type == ContentType.VIDEO && vid != null -> {
                 p = videoProg
@@ -256,9 +335,10 @@ class MapRenderer : GLSurfaceView.Renderer {
                     Scene.gridAll -> Effects.GRID
                     s.type != ContentType.EFFECT -> Effects.GRID // media missing / still loading
                     Scene.autoShow -> {
-                        val base = Effects.auto.indexOf(s.effect).coerceAtLeast(0)
+                        val list = Scene.autoList()
+                        val base = list.indexOf(s.effect).coerceAtLeast(0)
                         val step = (clock / Scene.autoInterval).toInt()
-                        Effects.auto[(base + step + index) % Effects.auto.size]
+                        list[(base + step + index) % list.size]
                     }
                     else -> s.effect
                 }

@@ -16,6 +16,9 @@ remote page on any phone that is on the same Wi-Fi.
 - **16 built-in visuals**: Rainbow flow, Plasma, Pulse, Scan line, Neon edges, Waves, Fire,
   Checker flip, Sparkle, Radial burst, Fill up, Digital rain, Color cycle, Strobe, Solid
   color and an **Alignment grid**.
+- **🎂 Birthday pack**: Confetti, Balloons, Fireworks, Candles, Party lights and Gift wrap,
+  plus animated **text** ("Happy Birthday, Ali!") and a one-click **Birthday party** that
+  sets up the whole show. Open it from Menu → Birthday party or the Birthday section on the phone page.
 - **Your own videos and images**: upload them from your phone. Videos loop.
 - **Per-surface color, speed and brightness**, plus hide, duplicate and delete.
 - **Auto show** changes the visuals on its own. You also get **Blackout** and an

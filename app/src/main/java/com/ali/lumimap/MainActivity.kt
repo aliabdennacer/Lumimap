@@ -17,6 +17,7 @@ import android.view.Gravity
 import android.view.KeyEvent
 import android.view.View
 import android.view.WindowManager
+import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
@@ -331,7 +332,8 @@ class MainActivity : Activity() {
             if (s != null) items.add("▣  Surface ${Scene.selected + 1}/${Scene.surfaces.size}: ${s.label()}  ›" to { showSurfaceMenu() })
             items.add("＋  Add surface" to { synchronized(Scene.lock) { Scene.add() }; setEditing(true); Unit })
             if (Scene.surfaces.size > 1) items.add("⇄  Select next surface" to { stepSurface(1) })
-            items.add("✦  Auto show: ${onOff(Scene.autoShow)}" to {
+            items.add("🎂  Birthday party  ›" to { showBirthdayMenu() })
+            items.add("✦  Auto show: ${onOff(Scene.autoShow)}${if (Scene.party) " (birthday)" else ""}" to {
                 synchronized(Scene.lock) { Scene.autoShow = !Scene.autoShow; Scene.changed() }
             })
             items.add("▦  Alignment grid on all: ${onOff(Scene.gridAll)}" to {
@@ -356,6 +358,12 @@ class MainActivity : Activity() {
             items.add("🎨  Color  ›" to { showColorMenu() })
             items.add("⏩  Speed: ${"%.2f".format(s.speed)}x  ›" to { showSpeedMenu() })
             items.add("☀  Brightness: ${(s.opacity * 100).toInt()}%  ›" to { showOpacityMenu() })
+            items.add("🔤  Show text…" to { askText("Text on this surface", s.text ?: "Happy Birthday!") { t ->
+                synchronized(Scene.lock) { Scene.selectedSurface()?.let { Scene.setText(it, t, if (it.type == ContentType.TEXT) it.effect else 1) } }
+            } })
+            if (s.type == ContentType.TEXT) items.add("🌈  Text style: ${Effects.TEXT_STYLES[s.effect.coerceIn(0, 1)]}" to {
+                synchronized(Scene.lock) { Scene.selectedSurface()?.let { it.effect = 1 - it.effect.coerceIn(0, 1) }; Scene.changed() }
+            })
             items.add("🖼  Use an image  ›" to { showMediaMenu(ContentType.IMAGE) })
             items.add("🎬  Use a video  ›" to { showMediaMenu(ContentType.VIDEO) })
             items.add("✏  Edit corners" to { setEditing(true) })
@@ -383,6 +391,51 @@ class MainActivity : Activity() {
                 }
             }
         })
+    }
+
+    private fun showBirthdayMenu() {
+        val party = synchronized(Scene.lock) { Scene.party }
+        menu("🎂 Birthday", listOf(
+            "🎉  Start birthday party…" to {
+                askText("Whose birthday? (you can leave it empty)", "") { name ->
+                    synchronized(Scene.lock) { Scene.birthdayParty(name) }
+                    toast("Happy birthday${if (name.isBlank()) "" else ", $name"}! 🎂")
+                }
+            },
+            "✦  Birthday-only auto show: ${onOff(party)}" to {
+                synchronized(Scene.lock) { Scene.party = !Scene.party; if (Scene.party) Scene.autoShow = true; Scene.changed() }
+            },
+            "🎈  Birthday visual on this surface  ›" to {
+                menu("Birthday visual", Effects.birthday.map { i ->
+                    Effects.names[i] to {
+                        synchronized(Scene.lock) {
+                            Scene.selectedSurface()?.let { it.type = ContentType.EFFECT; it.effect = i }
+                            Scene.changed()
+                        }
+                    }
+                })
+            }
+        ))
+    }
+
+    /** Text input that works with the TV on-screen keyboard. */
+    private fun askText(title: String, initial: String, onOk: (String) -> Unit) {
+        val input = EditText(this).apply {
+            setText(initial)
+            setSelection(text.length)
+            setTextColor(Color.WHITE)
+            setSingleLine(false)
+            maxLines = 3
+        }
+        val box = FrameLayout(this).apply { setPadding(48, 16, 48, 0); addView(input) }
+        AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+            .setTitle(title)
+            .setView(box)
+            .setPositiveButton("OK") { _, _ -> onOk(input.text.toString().trim()) }
+            .setNegativeButton("Cancel", null)
+            .show()
+            .setOnDismissListener { hideSystemUi() }
+        input.requestFocus()
     }
 
     private fun showColorMenu() {
