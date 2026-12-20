@@ -172,6 +172,7 @@ class RemoteServer(private val act: MainActivity) {
                     when (q["kind"]) {
                         "wishes" -> { floatArrayOf(0.15f, 0.3f, 0.85f, 0.3f, 0.85f, 0.7f, 0.15f, 0.7f).copyInto(n.pts); n.type = ContentType.WISHES; n.effect = 1; n.name = "Wishes" }
                         "qr" -> { floatArrayOf(0.8f, 0.62f, 0.95f, 0.62f, 0.95f, 0.9f, 0.8f, 0.9f).copyInto(n.pts); n.type = ContentType.QR; n.name = "Guest QR" }
+                        "slides" -> { floatArrayOf(0.25f, 0.2f, 0.75f, 0.2f, 0.75f, 0.8f, 0.25f, 0.8f).copyInto(n.pts); n.type = ContentType.SLIDES; n.name = "Slideshow" }
                         "mask" -> { floatArrayOf(0.4f, 0.35f, 0.6f, 0.35f, 0.6f, 0.65f, 0.4f, 0.65f).copyInto(n.pts); n.type = ContentType.MASK; n.name = "Mask" }
                     }
                 }
@@ -180,6 +181,7 @@ class RemoteServer(private val act: MainActivity) {
                 "burst" -> Scene.burst(q["kind"] ?: "fireworks")
                 "add" -> { val n = q["n"]?.toIntOrNull() ?: 1; if (n > 1) Scene.addMany(n) else Scene.add() }
                 "birthday" -> Scene.birthdayParty(q["name"], q["baby"] == "1", q["age"]?.toIntOrNull())
+                "occasion" -> { val k = q["kind"] ?: "birthday"; if (Effects.packs.containsKey(k)) Scene.occasion(k, Scene.occasionMessage(k, q["name"])) }
                 "dup" -> s?.let { Scene.duplicate(it) }
                 "delete" -> s?.let { Scene.remove(it) }
                 "reset" -> s?.resetRect()
@@ -193,6 +195,7 @@ class RemoteServer(private val act: MainActivity) {
                     when (q["kind"]) {
                         "wishes" -> { s.type = ContentType.WISHES; if (q["style"] == null) s.effect = 1 }
                         "qr" -> s.type = ContentType.QR
+                        "slides" -> s.type = ContentType.SLIDES
                     }
                     q["locked"]?.let { s.locked = it == "1" }
                     q["shape"]?.toIntOrNull()?.let { s.shape = it.coerceIn(0, 4) }
@@ -231,6 +234,7 @@ class RemoteServer(private val act: MainActivity) {
             put("grid", Scene.gridAll)
             put("effects", JSONArray(Effects.names))
             put("birthdayEffects", JSONArray(Effects.birthday.toList()))
+            put("packs", JSONObject().apply { Effects.packs.forEach { (k, p) -> put(k, JSONObject().put("title", p.title).put("visuals", JSONArray(p.visuals.toList())).put("style", p.textStyle).put("color", colorHex(p.textColor))) } })
             val cs = Scene.countdownStart
             put("countdown", if (cs == 0L) -1.0 else (android.os.SystemClock.elapsedRealtime() - cs) / 1000.0)
             put("countdownFrom", Scene.countdownFrom)

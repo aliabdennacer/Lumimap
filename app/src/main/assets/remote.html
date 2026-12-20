@@ -99,6 +99,7 @@
     <div class="row" style="margin-top:10px">
       <button onclick="api('add')">＋ Add 1</button>
       <button onclick="api('addkind',{kind:'mask'})">⬛ Mask</button>
+      <button onclick="api('addkind',{kind:'slides'})">🎞 Slideshow</button>
       <select id="addN" class="inp" style="flex:0 0 auto;width:auto" onchange="if(this.value>1){api('add',{n:this.value});this.value=1}">
         <option value="1">＋ Add several…</option><option value="2">2 objects</option><option value="3">3 objects</option>
         <option value="4">4 objects</option><option value="6">6 objects</option><option value="8">8 objects</option>
@@ -149,9 +150,33 @@
     <div class="hint" style="margin-top:8px">Soft pastel teddy bears, bubbles, moon &amp; stars, clouds &amp; rainbow, toy blocks and rubber ducks, with a "Happy 1st Birthday" sign. The countdown works here too.</div>
   </section>
 
+  <section class="bday">
+    <h3>🎊 Occasions</h3>
+    <input id="ocName" class="inp" placeholder="Name (optional) – e.g. couple's names, graduate, baby" maxlength="40">
+    <div class="grid" style="grid-template-columns:repeat(2,minmax(0,1fr));margin-top:10px">
+      <button onclick="occasion('eid')">🌙 Eid</button>
+      <button onclick="occasion('ramadan')">🏮 Ramadan</button>
+      <button onclick="occasion('qatar')">🇶🇦 National Day</button>
+      <button onclick="occasion('wedding')">💍 Wedding</button>
+      <button onclick="occasion('graduation')">🎓 Graduation</button>
+      <button onclick="occasion('newbaby')">🍼 New baby</button>
+    </div>
+    <div class="hint" style="margin-top:8px">Each one sets matching visuals, colors and a bilingual sign on your objects. Masks, QR codes and wishes walls are left alone.</div>
+  </section>
+
   <section>
     <h3>Text on this surface</h3>
-    <textarea id="txt" class="inp" rows="2" maxlength="120" placeholder="Happy Birthday!&#10;Second line…"></textarea>
+    <textarea id="txt" class="inp" rows="2" maxlength="120" dir="auto" placeholder="Happy Birthday!&#10;Second line…"></textarea>
+    <div class="row chips" style="margin-top:8px">
+      <button onclick="quickText('Happy Birthday!')">Happy Birthday!</button>
+      <button onclick="quickText('عيد ميلاد سعيد')" dir="rtl">عيد ميلاد سعيد</button>
+      <button onclick="quickText('كل عام وأنت بخير')" dir="rtl">كل عام وأنت بخير</button>
+      <button onclick="quickText('Eid Mubarak\nعيد مبارك')">عيد مبارك</button>
+      <button onclick="quickText('رمضان كريم')" dir="rtl">رمضان كريم</button>
+      <button onclick="quickText('مبروك')" dir="rtl">مبروك</button>
+      <button onclick="quickText('Congratulations!')">Congratulations!</button>
+      <button onclick="quickText('Welcome!\nأهلاً وسهلاً')">أهلاً وسهلاً</button>
+    </div>
     <div class="row" style="margin-top:8px">
       <button onclick="sendText()">🔤 Show text</button>
       <button id="st1" onclick="api('set',{s:sel,style:1})">💎 3D blue</button>
@@ -584,6 +609,8 @@ function ribbonSign() {
   if (t) api('set', { s: t.id, style: 3 });
   else api('add').then(st => { const n = st.surfaces[st.surfaces.length - 1]; api('set', { s: n.id, text: st.partyMessage || 'Happy Birthday!', style: 3 }); });
 }
+function occasion(k) { api('occasion', { kind: k, name: $('ocName').value.trim() }); }
+function quickText(t) { $('txt').value = t; sendText(); }
 function sendText() { const t = $('txt').value.trim(); if (t) api('set', { s: sel, text: t }); }
 function pick(id, quiet) { if (sel === id && quiet) return; sel = id; objSig = ''; draw(); api('select', { s: id }); }
 function toggleVisible() { const s = cur(); if (s) api('set', { s: sel, visible: s.visible ? 0 : 1 }); }
@@ -629,7 +656,7 @@ const GL = { ok: false };
   const VS = 'attribute vec2 aPos; attribute vec3 aTex; varying vec3 vTex; void main(){ vTex=aTex; gl_Position=vec4(aPos,0.0,1.0); }';
   const TEX_FS = 'precision mediump float; varying vec3 vTex; uniform sampler2D uTex; uniform float uOpacity;' +
     'void main(){ vec2 uv=vTex.xy/vTex.z; vec4 c=texture2D(uTex,uv); gl_FragColor=vec4(c.rgb,c.a*uOpacity); }';
-  const AUTO = [1, 2, 3, 4, 5, 6, 7, 8, 11, 12, 13, 14, 15], BDAY = [16, 30, 17, 18, 31, 19, 20, 21], BABY = [24, 25, 26, 27, 28, 29], UV = [0, 0, 1, 0, 1, 1, 0, 1];
+  const AUTO = [1, 2, 3, 4, 5, 6, 7, 8, 11, 12, 13, 14, 15, 38, 39, 40], BDAY = [16, 30, 17, 18, 31, 19, 20, 21], BABY = [24, 25, 26, 27, 28, 29], UV = [0, 0, 1, 0, 1, 1, 0, 1];
   const buf = gl.createBuffer(), media = {}, phase = {};
   const texts = {};
   let photoProg = null, photoTex = null, photoVer = 0, qrTex = null, qrReady = false;
@@ -682,7 +709,7 @@ const GL = { ok: false };
     const u = n => gl.getUniformLocation(p, n);
     return { p, aPos: gl.getAttribLocation(p, 'aPos'), aTex: gl.getAttribLocation(p, 'aTex'),
       uTime: u('uTime'), uColor: u('uColor'), uOpacity: u('uOpacity'), uEffect: u('uEffect'), uTex: u('uTex'),
-      uCount: u('uCount'), uSeed: u('uSeed'), uShape: u('uShape'), uFeather: u('uFeather'), uZoom: u('uZoom'), uFade: u('uFade') };
+      uCount: u('uCount'), uSeed: u('uSeed'), uShape: u('uShape'), uFeather: u('uFeather'), uAspect: u('uAspect'), uZoom: u('uZoom'), uFade: u('uFade') };
   }
   function qWeights(p) {
     const [x0, y0, x1, y1, x2, y2, x3, y3] = p, ax = x2 - x0, ay = y2 - y0, bx = x3 - x1, by = y3 - y1, den = ax * by - ay * bx;
@@ -795,8 +822,9 @@ const GL = { ok: false };
         else { str = text; zoom = 0.35 + 0.65 * ease((cdT - N) / 0.7); }
         gl.useProgram(txp.p); attrs(txp);
         gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, cdTex(str, pts)); gl.uniform1i(txp.uTex, 0);
-        gl.uniform1i(txp.uEffect, S.babyTheme ? 2 : 1); gl.uniform1f(txp.uTime, ph); gl.uniform1f(txp.uZoom, zoom); gl.uniform1f(txp.uFade, fade);
-        gl.uniform3fv(txp.uColor, [0.3, 0.6, 1]); gl.uniform1f(txp.uOpacity, opacity);
+        const pk = S.packs && S.packs[S.pack];
+        gl.uniform1i(txp.uEffect, pk ? pk.style : (S.babyTheme ? 2 : 1)); gl.uniform1f(txp.uTime, ph); gl.uniform1f(txp.uZoom, zoom); gl.uniform1f(txp.uFade, fade);
+        gl.uniform3fv(txp.uColor, pk ? rgb(pk.color) : [0.3, 0.6, 1]); gl.uniform1f(txp.uOpacity, opacity);
       } else {
         gl.useProgram(fx.p); attrs(fx);
         gl.uniform1i(fx.uEffect, cdT < N ? 22 : 23); gl.uniform1f(fx.uTime, cdT < N ? cdT : cdT - N); gl.uniform1f(fx.uCount, N); gl.uniform1f(fx.uSeed, (sid || 0) % 50);
@@ -825,6 +853,10 @@ const GL = { ok: false };
       if (isWish) { const w = wishNow(); tex = cdTex(s.effect === 3 ? w.t.replace(/\n/g, ' ') : w.t, s.pts, s.effect === 3 ? 1.33 : 1); if (w.start) wz = 0.55 + 0.45 * Math.min(1, (Date.now() - w.start) / 700); }
       else if (isText) tex = textTex(s);
       else if (!S.grid && s.type === 'QR') tex = getQr();
+      else if (!S.grid && s.type === 'SLIDES') {
+        const imgs = (S.media || []).filter(m => !/\.(mp4|m4v|mkv|webm|mov|3gp|ts)$/i.test(m)).sort();
+        tex = imgs.length ? mediaTex(imgs[Math.floor((clock + s.id * 1.7) / 6) % imgs.length], 'IMAGE') : null;
+      }
       else tex = (!S.grid && (s.type === 'IMAGE' || s.type === 'VIDEO') && s.media) ? mediaTex(s.media, s.type) : null;
       const pr = isText ? txp : tex ? tx : fx;
       gl.useProgram(pr.p);
@@ -839,12 +871,13 @@ const GL = { ok: false };
         gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, tex); gl.uniform1i(pr.uTex, 0);
       } else {
         const e = S.grid || s.type !== 'EFFECT' ? 9
-          : S.autoShow ? (L => L[(Math.max(0, L.indexOf(s.effect)) + Math.floor(clock / S.interval) + idx) % L.length])(S.party ? (S.babyTheme ? BABY : BDAY) : AUTO)
+          : S.autoShow ? (L => L[(Math.max(0, L.indexOf(s.effect)) + Math.floor(clock / S.interval) + idx) % L.length])(S.party ? ((S.packs && S.packs[S.pack] && S.packs[S.pack].visuals) || BDAY) : AUTO)
           : s.effect;
         gl.uniform1i(pr.uEffect, e); gl.uniform1f(pr.uTime, phase[s.id]); gl.uniform3fv(pr.uColor, rgb(s.color));
       }
       gl.uniform1f(pr.uOpacity, s.opacity);
       gl.uniform1f(pr.uShape, s.shape | 0); gl.uniform1f(pr.uFeather, s.feather || 0);
+      if (pr.uAspect) gl.uniform1f(pr.uAspect, aspOf(s.pts));
       gl.drawArrays(gl.TRIANGLE_FAN, 0, 4);
     });
     if (!S.blackout) S.surfaces.forEach(s => {

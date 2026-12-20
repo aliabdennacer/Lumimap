@@ -4,7 +4,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 
-enum class ContentType { EFFECT, IMAGE, VIDEO, TEXT, WISHES, QR, MASK }
+enum class ContentType { EFFECT, IMAGE, VIDEO, TEXT, WISHES, QR, MASK, SLIDES }
 
 class Wish(val id: Int, val name: String, val msg: String, val time: Long)
 
@@ -16,15 +16,31 @@ object Effects {
         "🎉 Confetti", "🎈 Balloons", "🎆 Fireworks", "🕯 Candles", "💡 Party lights", "🎁 Gift wrap",
         "⏱ Countdown pulse", "🎆 Grand finale",
         "🧸 Teddy bears", "🫧 Bubbles", "🌙 Moon & stars", "☁ Clouds & rainbow", "🧱 Toy blocks", "🦆 Rubber ducks",
-        "🎀 Silk ribbons", "🎗 Curly streamers"
+        "🎀 Silk ribbons", "🎗 Curly streamers",
+        "🏮 Lanterns", "🕌 Islamic pattern", "🇶🇦 Qatar flag", "💛 Golden hearts", "✨ Gold sparkle", "🎓 Cap toss",
+        "📐 Edge trace", "🧩 Tile flip", "🕳 Depth tunnel"
     )
     const val GRID = 9
     /** Effects used by Auto show (no grid, strobe or plain color). */
-    val auto = intArrayOf(1, 2, 3, 4, 5, 6, 7, 8, 11, 12, 13, 14, 15)
+    val auto = intArrayOf(1, 2, 3, 4, 5, 6, 7, 8, 11, 12, 13, 14, 15, 38, 39, 40)
     /** Birthday pack, used by Auto show in party mode. */
     val birthday = intArrayOf(16, 30, 17, 18, 31, 19, 20, 21)
     /** Baby pack. */
     val baby = intArrayOf(24, 25, 26, 27, 28, 29)
+    class Pack(val title: String, val visuals: IntArray, val palette: IntArray, val textStyle: Int, val textColor: Int)
+
+    /** Occasion packs: visuals, colors and sign style. */
+    val packs = mapOf(
+        "birthday" to Pack("🎂 Birthday", birthday, intArrayOf(0x1E6BFF, 0x00B4FF, 0x6FA8FF, 0x0A3D9C, 0x8FD3FF, 0x2F5BFF), 1, 0xFFFFFF),
+        "baby" to Pack("👶 Baby birthday", baby, intArrayOf(0x9EC9FF, 0xFFB3D1, 0xFFE38A, 0xB8F0D8, 0xD6C2FF, 0xFFCBA4), 2, 0xFFFFFF),
+        "newbaby" to Pack("🍼 New baby", intArrayOf(26, 25, 24, 27), intArrayOf(0x9EC9FF, 0xFFB3D1, 0xFFE38A), 2, 0xFFFFFF),
+        "eid" to Pack("🌙 Eid", intArrayOf(33, 32, 36, 26), intArrayOf(0xFFC85A, 0xFFD98A, 0x6FA8FF), 0, 0xFFD27A),
+        "ramadan" to Pack("🏮 Ramadan", intArrayOf(32, 33, 26, 36), intArrayOf(0xFFC85A, 0x6FA8FF, 0xFFD98A), 0, 0xFFD27A),
+        "qatar" to Pack("🇶🇦 National Day", intArrayOf(34, 11, 13, 5, 18), intArrayOf(0x8A1538, 0xFFFFFF, 0x8A1538, 0xFFFFFF), 0, 0xFFFFFF),
+        "wedding" to Pack("💍 Wedding", intArrayOf(35, 36, 30, 25), intArrayOf(0xFFD27A, 0xFFE9C4, 0xF4B6C2), 0, 0xFFE2A8),
+        "graduation" to Pack("🎓 Graduation", intArrayOf(37, 16, 18, 30), intArrayOf(0x1E6BFF, 0xFFD27A, 0xFFFFFF), 1, 0xFFFFFF)
+    )
+
     val TEXT_STYLES = listOf("Your color (glow)", "3D blue chrome", "Pastel baby", "3D ribbon banner")
 }
 
@@ -74,6 +90,7 @@ class Surface(var id: Int) {
         ContentType.WISHES -> "💌 Guest wishes"
         ContentType.QR -> "🔳 Guest QR code"
         ContentType.MASK -> "⬛ Mask (no light)"
+        ContentType.SLIDES -> "🖼 Photo slideshow"
     }
 
     fun toJson(): JSONObject = JSONObject().apply {
@@ -186,6 +203,7 @@ object Scene {
     var party = false       // Auto show uses the birthday pack
     var partyMessage = "Happy Birthday!"
     var babyTheme = false   // party uses the baby pack
+    var pack = "birthday"   // which occasion pack the party uses
     /** Countdown show: elapsedRealtime at start (0 = off), length in seconds. */
     var countdownStart = 0L
     var countdownFrom = 10
@@ -278,12 +296,14 @@ object Scene {
         })
         put("partyMessage", partyMessage)
         put("babyTheme", babyTheme)
+        put("pack", pack)
     }
 
-    fun autoList(): IntArray = if (!party) Effects.auto else if (babyTheme) Effects.baby else Effects.birthday
+    fun autoList(): IntArray = if (!party) Effects.auto else (Effects.packs[pack]?.visuals ?: Effects.birthday)
 
     /** Text style used by the countdown numbers and party sign. */
-    fun partyTextStyle(): Int = if (babyTheme) 2 else 1
+    fun partyTextStyle(): Int = Effects.packs[pack]?.textStyle ?: 1
+    fun partyTextColor(): Int = Effects.packs[pack]?.textColor ?: 0xFFFFFF
 
     private fun ordinal(n: Int): String {
         val suffix = if (n % 100 in 11..13) "th" else when (n % 10) { 1 -> "st"; 2 -> "nd"; 3 -> "rd"; else -> "th" }
@@ -306,29 +326,52 @@ object Scene {
     fun birthdayParty(name: String?, baby: Boolean = false, age: Int? = null) {
         val who = name?.trim()?.take(40).orEmpty()
         val happy = if (age != null && age in 1..120) "Happy ${ordinal(age)} Birthday" else "Happy Birthday"
-        val message = if (who.isEmpty()) "$happy!" else "$happy\n$who!"
+        occasion(if (baby) "baby" else "birthday", if (who.isEmpty()) "$happy!" else "$happy\n$who!")
+    }
+
+    /** Message for an occasion preset, with the name when one is given. */
+    fun occasionMessage(kind: String, name: String?): String {
+        val who = name?.trim()?.take(40).orEmpty()
+        return when (kind) {
+            "eid" -> if (who.isEmpty()) "Eid Mubarak\nعيد مبارك" else "Eid Mubarak $who\nعيد مبارك"
+            "ramadan" -> "Ramadan Kareem\nرمضان كريم"
+            "qatar" -> "Happy National Day\nاليوم الوطني"
+            "wedding" -> if (who.isEmpty()) "Happy Wedding Day" else "Congratulations\n$who"
+            "graduation" -> "Congratulations\n${who.ifEmpty { "Graduate" }}! 🎓"
+            "newbaby" -> if (who.isEmpty()) "Welcome, little one!" else "Welcome\n$who!"
+            "baby" -> if (who.isEmpty()) "Happy Birthday!" else "Happy Birthday\n$who!"
+            else -> if (who.isEmpty()) "Happy Birthday!" else "Happy Birthday\n$who!"
+        }
+    }
+
+    /**
+     * One-click occasion show. Keeps every object and its corners; visual objects get the
+     * occasion's visuals, a sign gets the message, and Auto show cycles the pack.
+     * Masks, QR codes, wishes walls and slideshows are left alone.
+     */
+    fun occasion(kind: String, message: String) {
+        val p = Effects.packs[kind] ?: Effects.packs.getValue("birthday")
+        pack = kind
+        babyTheme = kind == "baby" || kind == "newbaby"
         partyMessage = message
-        babyTheme = baby
-        val visualSurfaces = surfaces.filter { it.type != ContentType.TEXT }
-        if (visualSurfaces.isEmpty()) {
+        val isVisual = { s: Surface -> s.type == ContentType.EFFECT || s.type == ContentType.IMAGE || s.type == ContentType.VIDEO }
+        if (surfaces.none(isVisual)) {
             val bg = add()
             floatArrayOf(0f, 0f, 1f, 0f, 1f, 1f, 0f, 1f).copyInto(bg.pts)
+            surfaces.remove(bg); surfaces.add(0, bg)   // background goes underneath
         }
-        val palette = if (baby) intArrayOf(0x9EC9FF, 0xFFB3D1, 0xFFE38A, 0xB8F0D8, 0xD6C2FF, 0xFFCBA4)
-                      else intArrayOf(0x1E6BFF, 0x00B4FF, 0x6FA8FF, 0x0A3D9C, 0x8FD3FF, 0x2F5BFF)
-        val pack = if (baby) Effects.baby else Effects.birthday
-        surfaces.filter { it.type != ContentType.TEXT }.forEachIndexed { i, s ->
+        surfaces.filter(isVisual).forEachIndexed { i, s ->
             s.type = ContentType.EFFECT
-            s.effect = pack[i % pack.size]
-            s.color = palette[i % palette.size]
+            s.effect = p.visuals[i % p.visuals.size]
+            s.color = p.palette[i % p.palette.size]
             s.visible = true
         }
-        val existing = surfaces.firstOrNull { it.type == ContentType.TEXT }
-        val t = existing ?: Surface(nextId++).also {
+        val t = surfaces.firstOrNull { it.type == ContentType.TEXT } ?: Surface(nextId++).also {
             floatArrayOf(0.18f, 0.32f, 0.82f, 0.32f, 0.82f, 0.68f, 0.18f, 0.68f).copyInto(it.pts)
             surfaces.add(it)
         }
-        setText(t, message, if (baby) 2 else 1)
+        setText(t, message, p.textStyle)
+        t.color = p.textColor
         t.visible = true
         selected = surfaces.indexOf(t)
         party = true
@@ -362,6 +405,7 @@ object Scene {
         wishSeq = (wishes.maxOfOrNull { it.id } ?: 0) + 1
         partyMessage = o.optString("partyMessage", "Happy Birthday!")
         babyTheme = o.optBoolean("babyTheme", false)
+        pack = o.optString("pack", if (babyTheme) "baby" else "birthday")
         changed()
     }
 }

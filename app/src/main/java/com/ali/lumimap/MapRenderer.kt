@@ -47,6 +47,8 @@ class MapRenderer : GLSurfaceView.Renderer {
         val uZoom = GLES20.glGetUniformLocation(id, "uZoom")
         val uFade = GLES20.glGetUniformLocation(id, "uFade")
         val uShape = GLES20.glGetUniformLocation(id, "uShape")
+        val uKB = GLES20.glGetUniformLocation(id, "uKB")
+        val uAspect = GLES20.glGetUniformLocation(id, "uAspect")
         val uFeather = GLES20.glGetUniformLocation(id, "uFeather")
     }
 
@@ -139,6 +141,10 @@ class MapRenderer : GLSurfaceView.Renderer {
     private val prevEffect = HashMap<Int, Int>()
     private val fadeStart = HashMap<Int, Float>()
     private val FADE = 0.9f
+    // photo slideshow
+    private val slideTex = LinkedHashMap<String, Int>(8, 0.75f, true)
+    private var slideList: List<String> = emptyList()
+    private var slideListAt = -10f
     private val overlaySurface = Surface(-1).apply {
         floatArrayOf(0.12f, 0.25f, 0.88f, 0.25f, 0.88f, 0.75f, 0.12f, 0.75f).copyInto(pts)
         type = ContentType.TEXT
@@ -154,6 +160,7 @@ class MapRenderer : GLSurfaceView.Renderer {
         texts.clear()
         countTex.clear()
         qrTex = 0; qrFor = ""
+        slideTex.clear()
         effectProg = Prog(buildProgram(Shaders.QUAD_VS, Shaders.EFFECT_FS))
         imageProg = Prog(buildProgram(Shaders.QUAD_VS, Shaders.IMAGE_FS))
         videoProg = Prog(buildProgram(Shaders.QUAD_VS, Shaders.VIDEO_FS))
@@ -199,6 +206,7 @@ class MapRenderer : GLSurfaceView.Renderer {
                 val visual = s.type != ContentType.TEXT && s.type != ContentType.WISHES && s.type != ContentType.QR
                 when {
                     cd != null && drawCountdown(s, cd) -> {}
+                    s.type == ContentType.SLIDES && !Scene.gridAll && burstT < 0f && drawSlides(s) -> {}
                     burstT in 0f..Scene.burstSeconds && visual -> drawBurst(s, burstT)
                     else -> drawSurface(s, idx)
                 }
@@ -396,7 +404,8 @@ class MapRenderer : GLSurfaceView.Renderer {
             GLES20.glUniform1f(p.uTime, s.phase)
             GLES20.glUniform1f(p.uZoom, zoom)
             GLES20.glUniform1f(p.uFade, fade)
-            GLES20.glUniform3f(p.uColor, 0.3f, 0.6f, 1f)
+            val tc = Scene.partyTextColor()
+            GLES20.glUniform3f(p.uColor, ((tc shr 16) and 0xFF) / 255f, ((tc shr 8) and 0xFF) / 255f, (tc and 0xFF) / 255f)
             GLES20.glUniform1f(p.uOpacity, s.opacity)
             shapeUniforms(p, s)
             drawQuad(p)
@@ -417,8 +426,48 @@ class MapRenderer : GLSurfaceView.Renderer {
     }
 
     private fun shapeUniforms(p: Prog, s: Surface) {
+        if (p.uAspect >= 0) GLES20.glUniform1f(p.uAspect, aspectBucket(s) / 4f)
         GLES20.glUniform1f(p.uShape, s.shape.toFloat())
         GLES20.glUniform1f(p.uFeather, s.feather)
+    }
+
+    /** Your uploaded photos, one after another, with slow zoom/pan and crossfades. */
+    private fun drawSlides(s: Surface): Boolean {
+        if (clock - slideListAt > 3f) {
+            slideList = Media.files().filter { Media.typeOf(it) == ContentType.IMAGE }.sorted()
+            slideListAt = clock
+        }
+        val list = slideList
+        if (list.isEmpty()) return false
+        val dur = 6f; val trans = 1.2f
+        val tt = clock + s.id * 1.7f
+        val i = (tt / dur).toInt()
+        val lt = tt - i * dur
+        fillQuad(s)
+        drawSlide(s, list[i % list.size], i, lt / dur, s.opacity)
+        if (lt > dur - trans && list.size > 1) drawSlide(s, list[(i + 1) % list.size], i + 1, 0f, s.opacity * (lt - (dur - trans)) / trans)
+        return true
+    }
+
+    private fun drawSlide(s: Surface, name: String, n: Int, prog: Float, alpha: Float) {
+        val tex = slideTex[name] ?: loadImage(File(Scene.mediaDir, name)).also { t ->
+            slideTex[name] = t
+            while (slideTex.size > 4) {
+                val eldest = slideTex.keys.first()
+                deleteTex(slideTex.remove(eldest) ?: 0)
+            }
+        }
+        if (tex == 0) return
+        val p = imageProg
+        GLES20.glUseProgram(p.id)
+        GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
+        GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, tex)
+        GLES20.glUniform1i(p.uTex, 0)
+        val dir = if (n % 2 == 0) 1f else -1f
+        GLES20.glUniform3f(p.uKB, 0.04f + 0.12f * prog, dir * 0.04f * prog, -0.02f * prog)
+        GLES20.glUniform1f(p.uOpacity, alpha)
+        shapeUniforms(p, s)
+        drawQuad(p)
     }
 
     private fun drawMask(s: Surface) {
@@ -569,6 +618,7 @@ class MapRenderer : GLSurfaceView.Renderer {
                 GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
                 GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, img.tex)
                 GLES20.glUniform1i(p.uTex, 0)
+                GLES20.glUniform3f(p.uKB, 0f, 0f, 0f)
             }
             !Scene.gridAll && s.type == ContentType.QR && ensureQr() -> {
                 p = imageProg
@@ -576,6 +626,7 @@ class MapRenderer : GLSurfaceView.Renderer {
                 GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
                 GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, qrTex)
                 GLES20.glUniform1i(p.uTex, 0)
+                GLES20.glUniform3f(p.uKB, 0f, 0f, 0f)
             }
             !Scene.gridAll && (s.type == ContentType.TEXT || s.type == ContentType.WISHES) && txt != null && txt.tex != 0 -> {
                 p = textProg

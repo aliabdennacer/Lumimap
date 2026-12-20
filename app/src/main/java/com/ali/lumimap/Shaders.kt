@@ -53,6 +53,7 @@ uniform float uOpacity;
 uniform int uEffect;
 uniform float uCount;
 uniform float uSeed;
+uniform float uAspect;
 
 float hash(vec2 p) {
   p = fract(p * vec2(123.34, 456.21));
@@ -613,6 +614,186 @@ void main() {
       }
     }
     col = acc;
+  } else if (uEffect == 32) {
+    // Ramadan lanterns: hanging fanous, swaying and glowing under the stars
+    vec3 acc = mix(vec3(0.01, 0.02, 0.08), vec3(0.04, 0.05, 0.18), uv.y);
+    vec2 sg = uv * vec2(30.0, 18.0);
+    float sh = hash(floor(sg));
+    acc += vec3(1.0, 0.9, 0.7) * smoothstep(0.08, 0.0, length(fract(sg) - 0.5)) * step(0.86, sh) * (0.5 + 0.5 * sin(t * 2.0 + sh * 30.0));
+    for (int i = 0; i < 5; i++) {
+      float fi = float(i);
+      float h = hash(vec2(fi, 31.7));
+      float x0 = 0.1 + 0.2 * fi;
+      float len = 0.12 + 0.25 * h;
+      float sw = 0.07 * sin(t * (0.8 + 0.3 * h) + fi * 1.3);
+      vec2 dir = vec2(sin(sw), cos(sw));
+      vec2 rel = uv - vec2(x0, 0.0);
+      float along = dot(rel, dir);
+      float perp = abs(rel.x * dir.y - rel.y * dir.x);
+      acc = mix(acc, vec3(0.6, 0.48, 0.25), smoothstep(0.003, 0.0, perp) * step(0.0, along) * step(along, len));
+      float sz = 0.07 + 0.02 * h;
+      vec2 lp = uv - (vec2(x0, 0.0) + dir * (len + sz * 1.35));
+      lp = vec2(lp.x * cos(sw) - lp.y * sin(sw), lp.x * sin(sw) + lp.y * cos(sw));
+      vec2 q = lp / sz;
+      float bw = 0.55 * (1.0 - 0.35 * abs(q.y));
+      float body = step(abs(q.y), 1.0) * smoothstep(bw, bw - 0.05, abs(q.x));
+      float cap = step(-1.35, q.y) * step(q.y, -1.0) * smoothstep(0.32, 0.28, abs(q.x));
+      float base = step(1.0, q.y) * step(q.y, 1.2) * smoothstep(0.38, 0.34, abs(q.x));
+      float flick = 0.85 + 0.15 * sin(t * 9.0 + fi * 3.0) + 0.05 * sin(t * 23.0 + fi);
+      float pat = 0.5 + 0.5 * cos(q.x * 18.0) * cos(q.y * 9.0);
+      vec3 glass = mix(vec3(1.0, 0.62, 0.18), vec3(1.0, 0.92, 0.62), pat) * flick;
+      vec3 frame = vec3(0.78, 0.58, 0.22);
+      vec3 lc = mix(glass, frame * 0.7, smoothstep(0.82, 1.0, abs(q.x) / max(bw, 0.01)));
+      acc += vec3(1.0, 0.6, 0.2) * exp(-length(lp) / sz * 1.1) * 0.35 * flick;
+      acc = mix(acc, lc, body);
+      acc = mix(acc, frame, max(cap, base));
+    }
+    col = acc;
+  } else if (uEffect == 33) {
+    // Islamic geometric pattern: gold 8-point stars with a moving shimmer
+    vec2 p = uv * vec2(6.0, 4.0);
+    vec2 g = fract(p) - 0.5;
+    float s1 = max(abs(g.x), abs(g.y));
+    vec2 r = vec2(g.x + g.y, g.x - g.y) * 0.7071;
+    float s2 = max(abs(r.x), abs(r.y));
+    float star = min(s1, s2);
+    float line = smoothstep(0.02, 0.0, abs(star - 0.3)) + smoothstep(0.015, 0.0, abs(max(s1, s2) - 0.42)) * 0.7;
+    line += (smoothstep(0.012, 0.0, abs(abs(g.x) - 0.5)) + smoothstep(0.012, 0.0, abs(abs(g.y) - 0.5))) * 0.3;
+    float shimmer = 0.5 + 0.5 * sin((uv.x + uv.y) * 6.0 - t * 1.5);
+    vec3 bg = mix(vec3(0.02, 0.05, 0.16), vec3(0.03, 0.1, 0.25), uv.y);
+    vec3 acc = bg + vec3(1.0, 0.78, 0.35) * (0.6 + 0.6 * shimmer) * clamp(line, 0.0, 1.0);
+    acc += vec3(0.1, 0.2, 0.45) * smoothstep(0.3, 0.0, star) * 0.5 * (0.5 + 0.5 * sin(t + hash(floor(p)) * 6.0));
+    col = acc;
+  } else if (uEffect == 34) {
+    // Qatar flag: maroon with the white serrated band (9 points), waving in 3D
+    float ph = uv.x * 7.0 - t * 2.5;
+    float amp = 0.3 + uv.x;
+    vec2 q = vec2(uv.x, uv.y + sin(ph) * 0.025 * amp);
+    float tri = abs(fract(q.y * 9.0) - 0.5) * 2.0;
+    float edge = 0.28 + 0.07 * (1.0 - tri);
+    vec3 maroon = vec3(0.54, 0.08, 0.22);
+    vec3 acc = mix(vec3(0.96), maroon, smoothstep(edge - 0.003, edge + 0.003, q.x));
+    acc *= 0.82 + 0.25 * cos(ph) * amp;
+    acc += vec3(1.0) * pow(max(0.0, cos(ph - 0.6)), 12.0) * 0.12;
+    col = acc;
+  } else if (uEffect == 35) {
+    // Golden hearts floating up
+    vec3 acc = mix(vec3(0.08, 0.03, 0.06), vec3(0.18, 0.06, 0.12), uv.y);
+    for (int i = 0; i < 9; i++) {
+      float fi = float(i);
+      float h = hash(vec2(fi, 41.3));
+      float dep = 0.4 + 0.6 * hash(vec2(fi, 2.6));
+      float r = 0.04 + 0.05 * dep;
+      vec2 c2 = vec2(fract(h * 6.7) + 0.03 * sin(t * 1.1 + fi), 1.2 - fract(t * (0.04 + 0.05 * dep) + h) * 1.5);
+      vec2 q = (uv - c2) * vec2(uAspect > 0.0 ? uAspect : 1.0, 1.0) / r;
+      float an = 0.3 * sin(t + fi);
+      q = vec2(q.x * cos(an) - q.y * sin(an), q.x * sin(an) + q.y * cos(an));
+      vec2 hp = vec2(q.x, -q.y + 0.15) * 1.25;
+      float a = dot(hp, hp) - 1.0;
+      float v = a * a * a - hp.x * hp.x * hp.y * hp.y * hp.y;
+      if (v < 0.0) {
+        float k = hash(vec2(fi, 7.4));
+        vec3 base = k < 0.5 ? vec3(1.0, 0.75, 0.3) : (k < 0.8 ? vec3(0.95, 0.45, 0.55) : vec3(0.95, 0.92, 0.88));
+        float body = clamp(-v * 2.5, 0.0, 1.0);
+        float hl = smoothstep(0.45, 0.0, length(hp - vec2(-0.45, 0.45)));
+        acc = mix(acc, base * (0.45 + 0.6 * body) * (0.6 + 0.4 * dep) + vec3(1.0) * hl * 0.6, smoothstep(0.0, 0.02, -v));
+      }
+    }
+    col = acc;
+  } else if (uEffect == 36) {
+    // Gold sparkle shower with soft bokeh
+    vec3 acc = vec3(0.02, 0.015, 0.03);
+    for (int L = 0; L < 3; L++) {
+      float fl = float(L);
+      vec2 gp = uv * vec2(28.0 - fl * 7.0, 16.0 - fl * 4.0);
+      gp.y -= t * (0.6 + fl * 0.5);
+      vec2 id = floor(gp);
+      vec2 f = fract(gp) - 0.5;
+      float h = hash(id + fl * 9.0);
+      f -= (vec2(hash(id + 1.7), hash(id + 3.1)) - 0.5) * 0.6;
+      float tw = pow(0.5 + 0.5 * sin(t * 5.0 + h * 40.0), 6.0);
+      float sp = smoothstep(0.1, 0.0, length(f)) + (smoothstep(0.02, 0.0, abs(f.x)) * smoothstep(0.3, 0.0, abs(f.y)) + smoothstep(0.02, 0.0, abs(f.y)) * smoothstep(0.3, 0.0, abs(f.x))) * tw;
+      acc += mix(vec3(1.0, 0.75, 0.3), vec3(1.0, 0.95, 0.8), h) * sp * step(0.55, h) * (0.4 + 0.3 * fl);
+    }
+    for (int i = 0; i < 8; i++) {
+      float fi = float(i);
+      vec2 c2 = vec2(hash(vec2(fi, 1.1)), fract(hash(vec2(fi, 2.2)) + t * 0.02));
+      float dd = length(uv - c2) / (0.06 + 0.06 * hash(vec2(fi, 3.3)));
+      acc += vec3(1.0, 0.7, 0.3) * smoothstep(1.0, 0.8, dd) * 0.08;
+    }
+    col = acc;
+  } else if (uEffect == 37) {
+    // Graduation cap toss
+    vec3 acc = mix(vec3(0.02, 0.04, 0.12), vec3(0.05, 0.1, 0.28), uv.y);
+    for (int i = 0; i < 8; i++) {
+      float fi = float(i);
+      float h = hash(vec2(fi, 51.9));
+      float tt = fract(t * (0.18 + 0.08 * h) + h);
+      vec2 c2 = vec2(0.08 + 0.84 * fract(h * 3.3 + fi * 0.21) + (tt - 0.5) * 0.15 * (h - 0.5), 1.2 - sin(tt * 3.14159) * (0.85 + 0.2 * h));
+      float s2 = 0.085 + 0.04 * hash(vec2(fi, 9.9));
+      vec2 q = (uv - c2) * vec2(uAspect > 0.0 ? uAspect : 1.0, 1.0) / s2;
+      float a = t * (2.0 + 3.0 * h) + fi;
+      q = vec2(q.x * cos(a) - q.y * sin(a), q.x * sin(a) + q.y * cos(a));
+      float tilt = 1.6 + 1.2 * abs(sin(t * 2.0 + fi));
+      float board = abs(q.x) + abs(q.y) * tilt;
+      vec2 bq = q - vec2(0.0, 0.35);
+      acc = mix(acc, vec3(0.03, 0.04, 0.08), step(abs(bq.x), 0.45) * step(abs(bq.y), 0.22));
+      float bm = smoothstep(1.0, 0.95, board);
+      vec3 bc = vec3(0.08, 0.1, 0.2) + vec3(0.9, 0.7, 0.3) * smoothstep(0.86, 0.98, board) + vec3(0.18, 0.22, 0.35) * (0.6 - q.y * 0.3);
+      acc = mix(acc, bc, bm);
+      float tas = smoothstep(0.06, 0.0, abs(q.y)) * step(0.0, q.x) * step(q.x, 0.9) * bm;
+      float drop = smoothstep(0.07, 0.0, abs(q.x - 0.9)) * step(0.0, q.y) * step(q.y, 0.6);
+      acc = mix(acc, vec3(1.0, 0.8, 0.25), max(tas, drop));
+    }
+    col = acc;
+  } else if (uEffect == 38) {
+    // Edge trace: light runs around the surface edges and across an inner grid
+    float dt0 = uv.y; float dr = 1.0 - uv.x; float db = 1.0 - uv.y; float dl = uv.x;
+    float per;
+    if (dt0 <= dr && dt0 <= db && dt0 <= dl) per = uv.x;
+    else if (dr <= db && dr <= dl) per = 1.0 + uv.y;
+    else if (db <= dl) per = 3.0 - uv.x;
+    else per = 4.0 - uv.y;
+    vec2 e = min(uv, 1.0 - uv);
+    float border = smoothstep(0.028, 0.0, min(e.x, e.y));
+    float runner = 0.0;
+    for (int i = 0; i < 3; i++) {
+      float pos = fract(t * 0.25 + float(i) / 3.0) * 4.0;
+      float d = abs(per - pos);
+      d = min(d, 4.0 - d);
+      runner += exp(-d * 6.0);
+    }
+    vec2 g = abs(fract(uv * 3.0) - 0.5);
+    float grid = smoothstep(0.488, 0.5, max(g.x, g.y));
+    float sweepX = exp(-abs(uv.x - fract(t * 0.3)) * 30.0);
+    float sweepY = exp(-abs(uv.y - fract(t * 0.21 + 0.5)) * 30.0);
+    col = c * border * (0.45 + 2.2 * runner) + vec3(1.0) * border * runner * 0.5
+        + c * grid * (0.18 + 1.4 * max(sweepX * step(0.47, g.x), sweepY * step(0.47, g.y)));
+  } else if (uEffect == 39) {
+    // Tile flip: the surface breaks into tiles that flip over in a wave
+    vec2 gp = uv * vec2(8.0, 5.0);
+    vec2 id = floor(gp);
+    vec2 f = fract(gp) - 0.5;
+    float delay = (id.x + id.y) * 0.12 + hash(id) * 0.2;
+    float pp = mod(t * 0.6, 4.0) - delay;
+    float ph = (smoothstep(0.0, 0.7, pp) + smoothstep(2.0, 2.7, pp)) * 3.14159;
+    float k = cos(ph);
+    float w = abs(k) * 0.46;
+    float tile = smoothstep(w, w - 0.02, abs(f.x)) * smoothstep(0.46, 0.44, abs(f.y));
+    vec3 front = c;
+    vec3 back = vec3(0.85, 0.92, 1.0);
+    vec3 tc = (k > 0.0 ? front : back) * (0.45 + 0.55 * abs(k)) * (0.8 + 0.2 * hash(id)) + vec3(1.0) * pow(abs(k), 30.0) * 0.15 * smoothstep(0.1, -0.3, f.y);
+    col = tc * tile;
+  } else if (uEffect == 40) {
+    // Depth tunnel: the surface opens into a 3D tunnel
+    vec2 p = (uv - 0.5) * vec2(1.6, 1.0);
+    float r = max(abs(p.x), abs(p.y));
+    float z = 0.25 / max(r, 0.001) + t * 0.6;
+    float a = atan(p.y, p.x);
+    float rings = smoothstep(0.007, 0.0, (0.5 - abs(fract(z) - 0.5)) * 4.0 * r * r);
+    float lanes = smoothstep(0.47, 0.5, abs(fract(a / 6.2831 * 8.0) - 0.5));
+    float fog = smoothstep(0.02, 0.5, r);
+    col = (c * rings * 1.2 + c * 0.35 * lanes) * fog + vec3(0.01, 0.02, 0.05) + c * 0.25 * smoothstep(0.12, 0.0, r);
   }
   gl_FragColor = vec4(col, uOpacity * shapeMask(uv));
 }
@@ -622,9 +803,10 @@ void main() {
 varying vec3 vTex;
 uniform sampler2D uTex;
 uniform float uOpacity;
+uniform vec3 uKB;
 void main() {
   vec2 uv = vTex.xy / vTex.z;
-  vec4 c = texture2D(uTex, uv);
+  vec4 c = texture2D(uTex, (uv - 0.5) * (1.0 - uKB.x) + 0.5 + uKB.yz);
   gl_FragColor = vec4(c.rgb, c.a * uOpacity * shapeMask(uv));
 }
 """
@@ -729,7 +911,7 @@ void main() {
     vec3 outc = mix(vec3(0.15, 0.45, 1.0), col, body);
     gl_FragColor = vec4(outc, max(body, glow) * uOpacity * uFade * M);
   } else {
-    vec3 col = uColor * (0.8 + 0.2 * sin(uTime * 3.0));
+    vec3 col = mix(uColor * (1.05 + 0.15 * sin(uTime * 3.0)), vec3(1.0), 0.18 * a);
     float glow = g * (0.55 + 0.25 * sin(uTime * 2.0));
     gl_FragColor = vec4(col * (a + (1.0 - a) * 0.8), max(a, glow) * uOpacity * uFade * M);
   }

@@ -351,6 +351,7 @@ class MainActivity : Activity() {
             items.add("＋  Add surface" to { synchronized(Scene.lock) { Scene.add() }; setEditing(true); Unit })
             if (Scene.surfaces.size > 1) items.add("⇄  Select next surface" to { stepSurface(1) })
             items.add("🎂  Birthday party  ›" to { showBirthdayMenu() })
+            items.add("🎊  Occasions (Eid, Ramadan, National Day, wedding…)  ›" to { showOccasionMenu() })
             items.add("⏱  Countdown + fireworks (10 s)" to { startCountdown(10) })
             items.add("✦  Auto show: ${onOff(Scene.autoShow)}${if (Scene.party) " (birthday)" else ""}" to {
                 synchronized(Scene.lock) { Scene.autoShow = !Scene.autoShow; Scene.changed() }
@@ -407,6 +408,7 @@ class MainActivity : Activity() {
                 synchronized(Scene.lock) { Scene.selectedSurface()?.let { it.effect = (it.effect.coerceIn(0, 3) + 1) % 4 }; Scene.changed() }
             })
             items.add("🖼  Use an image  ›" to { showMediaMenu(ContentType.IMAGE) })
+            items.add("🎞  Photo slideshow (all your images)" to { synchronized(Scene.lock) { Scene.selectedSurface()?.type = ContentType.SLIDES; Scene.changed() } })
             items.add("🎬  Use a video  ›" to { showMediaMenu(ContentType.VIDEO) })
             items.add("⬭  Shape: ${SHAPES[s.shape.coerceIn(0, 4)]}  ›" to {
                 menu("Shape", SHAPES.mapIndexed { i, n -> n to { synchronized(Scene.lock) { Scene.selectedSurface()?.shape = i; Scene.changed() } } })
@@ -551,6 +553,17 @@ class MainActivity : Activity() {
             .show()
             .setOnDismissListener { hideSystemUi() }
         input.requestFocus()
+    }
+
+    private fun showOccasionMenu() {
+        val needsName = setOf("wedding", "graduation", "newbaby", "eid")
+        menu("Occasions", Effects.packs.filterKeys { it != "birthday" && it != "baby" }.map { (k, p) ->
+            p.title to {
+                if (k in needsName) askText(if (k == "wedding") "Couple's names (optional)" else "Name (optional)", "") { n ->
+                    synchronized(Scene.lock) { Scene.occasion(k, Scene.occasionMessage(k, n)) }
+                } else synchronized(Scene.lock) { Scene.occasion(k, Scene.occasionMessage(k, null)) }
+            }
+        })
     }
 
     private fun showMusicMenu() {
