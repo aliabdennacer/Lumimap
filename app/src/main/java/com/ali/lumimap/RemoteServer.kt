@@ -105,6 +105,21 @@ class RemoteServer(private val act: MainActivity) {
                 path == "/shader-text" -> send(out, 200, "text/plain; charset=utf-8", Shaders.TEXT_FS.trimStart().toByteArray())
                 path == "/shader" -> send(out, 200, "text/plain; charset=utf-8", Shaders.EFFECT_FS.trimStart().toByteArray())
                 path.startsWith("/media/") -> serveMedia(out, URLDecoder.decode(path.removePrefix("/media/"), "UTF-8"), range)
+                path == "/api/export" -> {
+                    if (length > 0) skip(inp, length)
+                    val body = act.exportJson().toString(2).toByteArray()
+                    out.write(("HTTP/1.1 200 OK\r\nContent-Type: application/json; charset=utf-8\r\nContent-Length: ${body.size}\r\n" +
+                        "Content-Disposition: attachment; filename=\"lumimap-scenes.json\"\r\nConnection: close\r\n\r\n").toByteArray())
+                    out.write(body); out.flush()
+                }
+                path == "/api/import" && method == "POST" -> {
+                    if (length <= 0 || length > 4_000_000) throw IllegalArgumentException("bad file")
+                    val buf = ByteArray(length.toInt())
+                    var off = 0
+                    while (off < buf.size) { val n = inp.read(buf, off, buf.size - off); if (n < 0) break; off += n }
+                    act.importJson(JSONObject(String(buf, 0, off, Charsets.UTF_8)))
+                    sendJson(out, state())
+                }
                 path == "/api/upload" && method == "POST" -> {
                     val name = upload(inp, length, query["name"])
                     act.onMediaUploaded(query["s"]?.toIntOrNull(), name)
@@ -157,10 +172,12 @@ class RemoteServer(private val act: MainActivity) {
                     when (q["kind"]) {
                         "wishes" -> { floatArrayOf(0.15f, 0.3f, 0.85f, 0.3f, 0.85f, 0.7f, 0.15f, 0.7f).copyInto(n.pts); n.type = ContentType.WISHES; n.effect = 1; n.name = "Wishes" }
                         "qr" -> { floatArrayOf(0.8f, 0.62f, 0.95f, 0.62f, 0.95f, 0.9f, 0.8f, 0.9f).copyInto(n.pts); n.type = ContentType.QR; n.name = "Guest QR" }
+                        "mask" -> { floatArrayOf(0.4f, 0.35f, 0.6f, 0.35f, 0.6f, 0.65f, 0.4f, 0.65f).copyInto(n.pts); n.type = ContentType.MASK; n.name = "Mask" }
                     }
                 }
                 "wishdel" -> q["id"]?.toIntOrNull()?.let { id -> Scene.wishes.removeAll { it.id == id } }
                 "wishclear" -> Scene.wishes.clear()
+                "burst" -> Scene.burst(q["kind"] ?: "fireworks")
                 "add" -> { val n = q["n"]?.toIntOrNull() ?: 1; if (n > 1) Scene.addMany(n) else Scene.add() }
                 "birthday" -> Scene.birthdayParty(q["name"], q["baby"] == "1", q["age"]?.toIntOrNull())
                 "dup" -> s?.let { Scene.duplicate(it) }
@@ -178,6 +195,8 @@ class RemoteServer(private val act: MainActivity) {
                         "qr" -> s.type = ContentType.QR
                     }
                     q["locked"]?.let { s.locked = it == "1" }
+                    q["shape"]?.toIntOrNull()?.let { s.shape = it.coerceIn(0, 4) }
+                    q["feather"]?.toFloatOrNull()?.let { s.feather = it.coerceIn(0f, 0.3f) }
                     q["text"]?.let { tx -> if (tx.isNotBlank()) Scene.setText(s, tx, q["style"]?.toIntOrNull() ?: if (s.type == ContentType.TEXT) s.effect else 1) }
                     q["style"]?.toIntOrNull()?.let { if (s.type == ContentType.TEXT || s.type == ContentType.WISHES) s.effect = it.coerceIn(0, 3) }
                     q["media"]?.let { m -> if (File(Scene.mediaDir, Media.safeName(m)).exists()) Media.assign(s.id, Media.safeName(m)) }
@@ -216,6 +235,9 @@ class RemoteServer(private val act: MainActivity) {
             put("countdown", if (cs == 0L) -1.0 else (android.os.SystemClock.elapsedRealtime() - cs) / 1000.0)
             put("countdownFrom", Scene.countdownFrom)
             put("calib", Scene.calibrate)
+            val rt = android.os.SystemClock.elapsedRealtime()
+            put("burst", if (Scene.burstStart != 0L) JSONObject().put("effect", Scene.burstEffect)
+                .put("t", (rt - Scene.burstStart) / 1000.0).put("dur", Scene.burstSeconds.toDouble()) else JSONObject.NULL)
             put("wishUrl", Scene.wishUrl)
             put("audio", JSONArray(Media.audioFiles()))
             put("music", JSONObject()

@@ -21,7 +21,31 @@ precision mediump float;
 #endif
 """
 
-    const val EFFECT_FS = PRECISION + """
+    /** Shape + soft-edge mask shared by every surface shader (uShape 0 rect, 1 ellipse, 2 rounded, 3 triangle, 4 hexagon). */
+    private const val MASK = """
+uniform float uShape;
+uniform float uFeather;
+float shapeMask(vec2 uv) {
+  float f = max(uFeather, 0.0015);
+  float d;
+  if (uShape < 0.5) {
+    d = min(min(uv.x, 1.0 - uv.x), min(uv.y, 1.0 - uv.y));
+  } else if (uShape < 1.5) {
+    d = (1.0 - length((uv - 0.5) * 2.0)) * 0.5;
+  } else if (uShape < 2.5) {
+    vec2 q = abs(uv - 0.5) - vec2(0.35);
+    d = 0.15 - (length(max(q, 0.0)) + min(max(q.x, q.y), 0.0));
+  } else if (uShape < 3.5) {
+    d = min(1.0 - uv.y, (uv.y - 2.0 * abs(uv.x - 0.5)) * 0.4472);
+  } else {
+    vec2 p = abs(uv - 0.5);
+    d = min(0.5 - p.x, 0.5 - (p.x * 0.5 + p.y * 0.866)) ;
+  }
+  return smoothstep(0.0, f, d);
+}
+"""
+
+    const val EFFECT_FS = PRECISION + MASK + """
 varying vec3 vTex;
 uniform float uTime;
 uniform vec3 uColor;
@@ -590,24 +614,24 @@ void main() {
     }
     col = acc;
   }
-  gl_FragColor = vec4(col, uOpacity);
+  gl_FragColor = vec4(col, uOpacity * shapeMask(uv));
 }
 """
 
-    const val IMAGE_FS = PRECISION + """
+    const val IMAGE_FS = PRECISION + MASK + """
 varying vec3 vTex;
 uniform sampler2D uTex;
 uniform float uOpacity;
 void main() {
   vec2 uv = vTex.xy / vTex.z;
   vec4 c = texture2D(uTex, uv);
-  gl_FragColor = vec4(c.rgb, c.a * uOpacity);
+  gl_FragColor = vec4(c.rgb, c.a * uOpacity * shapeMask(uv));
 }
 """
 
     /** Text (alpha mask) with a glow. uEffect 0 = chosen color, 1 = rainbow. */
     /** Text (alpha mask). uEffect 0 = chosen color with glow, 1 = 3D blue chrome with depth. */
-    const val TEXT_FS = PRECISION + """
+    const val TEXT_FS = PRECISION + MASK + """
 varying vec3 vTex;
 uniform sampler2D uTex;
 uniform float uTime;
@@ -617,6 +641,7 @@ uniform int uEffect;
 uniform float uZoom;
 uniform float uFade;
 void main() {
+  float M = shapeMask(vTex.xy / vTex.z);
   vec2 uv = (vTex.xy / vTex.z - 0.5) * uZoom + 0.5;
   if (uEffect == 2) uv.y += 0.012 * sin(uv.x * 9.0 + uTime * 2.5);
   float a = texture2D(uTex, uv).a;
@@ -663,7 +688,7 @@ void main() {
     bc = mix(bc, vec3(1.0) * (0.82 + 0.18 * light) + vec3(1.0) * sheen * 0.1, ta);
     c = mix(c, bc, bodyA);
     cov = max(cov, bodyA);
-    gl_FragColor = vec4(c, max(cov, shadow) * uOpacity * uFade);
+    gl_FragColor = vec4(c, max(cov, shadow) * uOpacity * uFade * M);
   } else if (uEffect == 2) {
     float o1 = 0.0;
     float o2 = 0.0;
@@ -682,7 +707,7 @@ void main() {
     vec3 col = mix(vec3(1.0), face, a);
     float body = max(a, outl);
     vec3 outc = mix(vec3(0.25, 0.28, 0.55), col, body);
-    gl_FragColor = vec4(outc, max(body, smoothstep(0.0, 0.5, sh) * 0.55) * uOpacity * uFade);
+    gl_FragColor = vec4(outc, max(body, smoothstep(0.0, 0.5, sh) * 0.55) * uOpacity * uFade * M);
   } else if (uEffect == 1) {
     float ext = 0.0;
     for (int i = 1; i < 10; i++) {
@@ -702,17 +727,18 @@ void main() {
     vec3 col = mix(side, face, a);
     float glow = g * (0.5 + 0.2 * sin(uTime * 2.0));
     vec3 outc = mix(vec3(0.15, 0.45, 1.0), col, body);
-    gl_FragColor = vec4(outc, max(body, glow) * uOpacity * uFade);
+    gl_FragColor = vec4(outc, max(body, glow) * uOpacity * uFade * M);
   } else {
     vec3 col = uColor * (0.8 + 0.2 * sin(uTime * 3.0));
     float glow = g * (0.55 + 0.25 * sin(uTime * 2.0));
-    gl_FragColor = vec4(col * (a + (1.0 - a) * 0.8), max(a, glow) * uOpacity * uFade);
+    gl_FragColor = vec4(col * (a + (1.0 - a) * 0.8), max(a, glow) * uOpacity * uFade * M);
   }
 }
 """
 
     const val VIDEO_FS = """#extension GL_OES_EGL_image_external : require
 precision mediump float;
+""" + MASK + """
 varying vec3 vTex;
 uniform samplerExternalOES uTex;
 uniform mat4 uSt;
@@ -720,7 +746,7 @@ uniform float uOpacity;
 void main() {
   vec2 uv = vTex.xy / vTex.z;
   vec2 tc = (uSt * vec4(uv.x, 1.0 - uv.y, 0.0, 1.0)).xy;
-  gl_FragColor = vec4(texture2D(uTex, tc).rgb, uOpacity);
+  gl_FragColor = vec4(texture2D(uTex, tc).rgb, uOpacity * shapeMask(uv));
 }
 """
 

@@ -25,6 +25,7 @@ import java.nio.FloatBuffer
 import javax.microedition.khronos.egl.EGLConfig
 import javax.microedition.khronos.opengles.GL10
 import kotlin.math.abs
+import kotlin.math.exp
 import kotlin.math.hypot
 
 private const val TAG = "LumiMap"
@@ -45,6 +46,8 @@ class MapRenderer : GLSurfaceView.Renderer {
         val uSeed = GLES20.glGetUniformLocation(id, "uSeed")
         val uZoom = GLES20.glGetUniformLocation(id, "uZoom")
         val uFade = GLES20.glGetUniformLocation(id, "uFade")
+        val uShape = GLES20.glGetUniformLocation(id, "uShape")
+        val uFeather = GLES20.glGetUniformLocation(id, "uFeather")
     }
 
     private class ImageSlot(val name: String, val tex: Int)
@@ -131,6 +134,11 @@ class MapRenderer : GLSurfaceView.Renderer {
     private var qrTex = 0
     private var qrFor = ""
     private val wishStart = HashMap<Int, Long>()
+    // crossfade between visuals
+    private val shownEffect = HashMap<Int, Int>()
+    private val prevEffect = HashMap<Int, Int>()
+    private val fadeStart = HashMap<Int, Float>()
+    private val FADE = 0.9f
     private val overlaySurface = Surface(-1).apply {
         floatArrayOf(0.12f, 0.25f, 0.88f, 0.25f, 0.88f, 0.75f, 0.12f, 0.75f).copyInto(pts)
         type = ContentType.TEXT
@@ -179,13 +187,26 @@ class MapRenderer : GLSurfaceView.Renderer {
             val cd = countdownState()
             MusicEngine.sample(dt, music)
             val boost = if (music[2] > 0f) 1f + 1.6f * music[1] + 0.6f * music[0] else 1f
+            val nowRt = SystemClock.elapsedRealtime()
+            val burstT = if (Scene.burstStart != 0L) (nowRt - Scene.burstStart) / 1000f else -1f
+            if (burstT > Scene.burstSeconds) Scene.burstStart = 0L
+            val flashT = if (Scene.flashStart != 0L) (nowRt - Scene.flashStart) / 1000f else -1f
+            if (flashT > 1.5f) Scene.flashStart = 0L
             for ((idx, s) in Scene.surfaces.withIndex()) {
                 s.phase += dt * s.speed * boost
                 if (s.phase > 36000f) s.phase -= 36000f
-                if (Scene.blackout || !s.visible) continue
-                if (cd == null || !drawCountdown(s, cd)) drawSurface(s, idx)
+                if (Scene.blackout || !s.visible || s.type == ContentType.MASK) continue
+                val visual = s.type != ContentType.TEXT && s.type != ContentType.WISHES && s.type != ContentType.QR
+                when {
+                    cd != null && drawCountdown(s, cd) -> {}
+                    burstT in 0f..Scene.burstSeconds && visual -> drawBurst(s, burstT)
+                    else -> drawSurface(s, idx)
+                }
                 if (music[2] > 0f && s.type != ContentType.QR) musicOverlay()
+                if (flashT >= 0f) flashOverlay(exp(-flashT * 3.2f) * 0.85f)
             }
+            // masks go on top: they black out areas that must not be lit
+            if (!Scene.blackout) for (s in Scene.surfaces) if (s.visible && s.type == ContentType.MASK) drawMask(s)
             if (cd != null && !Scene.blackout && Scene.surfaces.none { it.visible && it.type == ContentType.TEXT }) {
                 overlaySurface.text = Scene.partyMessage
                 overlaySurface.phase += dt
@@ -377,6 +398,7 @@ class MapRenderer : GLSurfaceView.Renderer {
             GLES20.glUniform1f(p.uFade, fade)
             GLES20.glUniform3f(p.uColor, 0.3f, 0.6f, 1f)
             GLES20.glUniform1f(p.uOpacity, s.opacity)
+            shapeUniforms(p, s)
             drawQuad(p)
         } else {
             val p = effectProg
@@ -388,9 +410,54 @@ class MapRenderer : GLSurfaceView.Renderer {
             GLES20.glUniform1f(p.uSeed, (s.id % 50).toFloat())
             GLES20.glUniform3f(p.uColor, 0.3f, 0.6f, 1f)
             GLES20.glUniform1f(p.uOpacity, s.opacity)
+            shapeUniforms(p, s)
             drawQuad(p)
         }
         return true
+    }
+
+    private fun shapeUniforms(p: Prog, s: Surface) {
+        GLES20.glUniform1f(p.uShape, s.shape.toFloat())
+        GLES20.glUniform1f(p.uFeather, s.feather)
+    }
+
+    private fun drawMask(s: Surface) {
+        fillQuad(s)
+        val p = effectProg
+        GLES20.glUseProgram(p.id)
+        GLES20.glUniform1i(p.uEffect, 0)
+        GLES20.glUniform3f(p.uColor, 0f, 0f, 0f)
+        GLES20.glUniform1f(p.uOpacity, 1f)
+        shapeUniforms(p, s)
+        drawQuad(p)
+    }
+
+    private fun drawBurst(s: Surface, t: Float) {
+        fillQuad(s)
+        val p = effectProg
+        GLES20.glUseProgram(p.id)
+        GLES20.glUniform1i(p.uEffect, Scene.burstEffect)
+        GLES20.glUniform1f(p.uTime, t)
+        GLES20.glUniform1f(p.uSeed, (s.id % 50).toFloat())
+        GLES20.glUniform3f(p.uColor, ((s.color shr 16) and 0xFF) / 255f, ((s.color shr 8) and 0xFF) / 255f, (s.color and 0xFF) / 255f)
+        val fadeOut = ((Scene.burstSeconds - t) / 0.8f).coerceIn(0f, 1f)
+        GLES20.glUniform1f(p.uOpacity, s.opacity * fadeOut)
+        shapeUniforms(p, s)
+        drawQuad(p)
+    }
+
+    private fun flashOverlay(a: Float) {
+        if (a < 0.01f) return
+        val p = lineProg
+        GLES20.glUseProgram(p.id)
+        quadBuf.position(0)
+        GLES20.glEnableVertexAttribArray(p.aPos)
+        GLES20.glVertexAttribPointer(p.aPos, 2, GLES20.GL_FLOAT, false, 20, quadBuf)
+        GLES20.glBlendFunc(GLES20.GL_SRC_ALPHA, GLES20.GL_ONE)
+        GLES20.glUniform4f(p.uCol, 0.85f, 0.93f, 1f, a)
+        GLES20.glDrawArrays(GLES20.GL_TRIANGLE_FAN, 0, 4)
+        GLES20.glBlendFunc(GLES20.GL_SRC_ALPHA, GLES20.GL_ONE_MINUS_SRC_ALPHA)
+        GLES20.glDisableVertexAttribArray(p.aPos)
     }
 
     /** Dims the surface between beats and flashes it on each beat. Uses the quad already in quadBuf. */
@@ -493,6 +560,7 @@ class MapRenderer : GLSurfaceView.Renderer {
         val img = images[s.id]
         val txt = texts[s.id]
         val vid = videos[s.id]
+        var opMul = 1f
         val p: Prog
         when {
             !Scene.gridAll && s.type == ContentType.IMAGE && img != null && img.tex != 0 -> {
@@ -558,7 +626,6 @@ class MapRenderer : GLSurfaceView.Renderer {
                     }
                     else -> s.effect
                 }
-                GLES20.glUniform1i(p.uEffect, effect)
                 GLES20.glUniform1f(p.uTime, s.phase)
                 GLES20.glUniform3f(
                     p.uColor,
@@ -566,9 +633,23 @@ class MapRenderer : GLSurfaceView.Renderer {
                     ((s.color shr 8) and 0xFF) / 255f,
                     (s.color and 0xFF) / 255f
                 )
+                // smooth crossfade when the visual changes
+                val last = shownEffect[s.id]
+                if (last == null) shownEffect[s.id] = effect
+                else if (last != effect) { prevEffect[s.id] = last; shownEffect[s.id] = effect; fadeStart[s.id] = clock }
+                val fs = fadeStart[s.id]
+                if (fs != null && clock - fs < FADE) {
+                    GLES20.glUniform1i(p.uEffect, prevEffect[s.id] ?: effect)
+                    GLES20.glUniform1f(p.uOpacity, s.opacity)
+                    shapeUniforms(p, s)
+                    drawQuad(p)
+                    opMul = (clock - fs) / FADE
+                }
+                GLES20.glUniform1i(p.uEffect, effect)
             }
         }
-        GLES20.glUniform1f(p.uOpacity, s.opacity)
+        GLES20.glUniform1f(p.uOpacity, s.opacity * opMul)
+        shapeUniforms(p, s)
 
         quadBuf.position(0)
         GLES20.glEnableVertexAttribArray(p.aPos)

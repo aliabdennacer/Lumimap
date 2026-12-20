@@ -4,7 +4,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 
-enum class ContentType { EFFECT, IMAGE, VIDEO, TEXT, WISHES, QR }
+enum class ContentType { EFFECT, IMAGE, VIDEO, TEXT, WISHES, QR, MASK }
 
 class Wish(val id: Int, val name: String, val msg: String, val time: Long)
 
@@ -49,6 +49,8 @@ class Surface(var id: Int) {
     var visible = true
     var name: String? = null    // e.g. "Cake", "Left wall"
     var locked = false          // can't be dragged from the phone
+    var shape = 0               // 0 rect, 1 ellipse, 2 rounded, 3 triangle, 4 hexagon
+    var feather = 0f            // soft edge, 0..0.3
     var phase = 0f // animation clock, not saved
 
     fun resetRect() {
@@ -60,6 +62,7 @@ class Surface(var id: Int) {
         o.pts.copyInto(pts)
         type = o.type; effect = o.effect; media = o.media; text = o.text; color = o.color
         speed = o.speed; opacity = o.opacity; visible = o.visible; locked = o.locked
+        shape = o.shape; feather = o.feather
         name = o.name?.let { "$it copy" }
     }
 
@@ -70,6 +73,7 @@ class Surface(var id: Int) {
         ContentType.TEXT -> "Text: ${(text ?: "").replace("\n", " ")}"
         ContentType.WISHES -> "💌 Guest wishes"
         ContentType.QR -> "🔳 Guest QR code"
+        ContentType.MASK -> "⬛ Mask (no light)"
     }
 
     fun toJson(): JSONObject = JSONObject().apply {
@@ -85,6 +89,8 @@ class Surface(var id: Int) {
         put("visible", visible)
         put("name", name ?: JSONObject.NULL)
         put("locked", locked)
+        put("shape", shape)
+        put("feather", feather.toDouble())
         put("label", label())
     }
 
@@ -102,6 +108,8 @@ class Surface(var id: Int) {
             s.visible = o.optBoolean("visible", true)
             s.name = if (o.isNull("name")) null else o.optString("name", "").ifEmpty { null }
             s.locked = o.optBoolean("locked", false)
+            s.shape = o.optInt("shape", 0).coerceIn(0, 4)
+            s.feather = o.optDouble("feather", 0.0).toFloat().coerceIn(0f, 0.3f)
             s.text = if (o.isNull("text")) null else o.optString("text", "").ifEmpty { null }
             if ((s.type == ContentType.IMAGE || s.type == ContentType.VIDEO) && s.media == null) s.type = ContentType.EFFECT
             if (s.type == ContentType.TEXT && s.text == null) s.type = ContentType.EFFECT
@@ -124,6 +132,24 @@ object Scene {
     var videoSound = false
     var clean = true        // projector shows only the visuals (no hints, QR, pop-ups)
     var calibrate = false   // white frame for photo calibration (not saved)
+    /** Party button burst: effect shown on every visual surface for a few seconds. */
+    var burstEffect = -1
+    var burstStart = 0L
+    var burstSeconds = 0f
+    var flashStart = 0L
+
+    fun burst(kind: String) {
+        val now = android.os.SystemClock.elapsedRealtime()
+        when (kind) {
+            "fireworks" -> { burstEffect = 23; burstSeconds = 9f; burstStart = now }
+            "confetti" -> { burstEffect = 16; burstSeconds = 8f; burstStart = now }
+            "ribbons" -> { burstEffect = 30; burstSeconds = 8f; burstStart = now }
+            "streamers" -> { burstEffect = 31; burstSeconds = 8f; burstStart = now }
+            "flash" -> flashStart = now
+            "stop" -> { burstStart = 0L; flashStart = 0L }
+        }
+        changed()
+    }
     @Volatile var wishUrl = ""
     val wishes = ArrayList<Wish>()
     var wishSeq = 1
@@ -144,7 +170,19 @@ object Scene {
         return wishText(w) to slot * 7000
     }
 
-    private fun wishText(w: Wish) = "“${w.msg}”\n— ${w.name.ifEmpty { "a guest" }}"
+    private fun wishText(w: Wish) = "“${wrap(w.msg, 26)}”\n— ${w.name.ifEmpty { "a guest" }}"
+
+    /** Breaks long messages into lines so the text stays big on the wall. */
+    fun wrap(t: String, max: Int): String {
+        val out = StringBuilder()
+        var line = StringBuilder()
+        for (word in t.split(' ')) {
+            if (line.isNotEmpty() && line.length + 1 + word.length > max) { out.append(line).append('\n'); line = StringBuilder() }
+            if (line.isNotEmpty()) line.append(' ')
+            line.append(word)
+        }
+        return out.append(line).toString()
+    }
     var party = false       // Auto show uses the birthday pack
     var partyMessage = "Happy Birthday!"
     var babyTheme = false   // party uses the baby pack

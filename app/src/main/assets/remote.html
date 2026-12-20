@@ -98,6 +98,7 @@
     <div class="objs" id="objs"></div>
     <div class="row" style="margin-top:10px">
       <button onclick="api('add')">＋ Add 1</button>
+      <button onclick="api('addkind',{kind:'mask'})">⬛ Mask</button>
       <select id="addN" class="inp" style="flex:0 0 auto;width:auto" onchange="if(this.value>1){api('add',{n:this.value});this.value=1}">
         <option value="1">＋ Add several…</option><option value="2">2 objects</option><option value="3">3 objects</option>
         <option value="4">4 objects</option><option value="6">6 objects</option><option value="8">8 objects</option>
@@ -174,6 +175,18 @@
   </section>
 
   <section>
+    <h3>🎉 Party buttons</h3>
+    <div class="grid" style="grid-template-columns:repeat(2,minmax(0,1fr))">
+      <button class="party" style="padding:16px" onclick="api('burst',{kind:'fireworks'})">🎆 Fireworks now</button>
+      <button class="party" style="padding:16px" onclick="api('burst',{kind:'confetti'})">🎉 Confetti burst</button>
+      <button style="padding:16px" onclick="api('burst',{kind:'ribbons'})">🎀 Ribbons</button>
+      <button style="padding:16px" onclick="api('burst',{kind:'streamers'})">🎗 Streamers</button>
+      <button style="padding:16px" onclick="api('burst',{kind:'flash'})">⚡ Flash</button>
+      <button style="padding:16px" onclick="api('global',{blackout:S&&S.blackout?0:1})">⬛ Blackout</button>
+    </div>
+  </section>
+
+  <section>
     <h3>🎵 Music</h3>
     <div class="row">
       <span class="file"><button>⬆ Upload a song</button><input type="file" id="songFile" accept="audio/*,.mp3,.m4a,.wav,.ogg,.aac,.flac"></span>
@@ -222,6 +235,10 @@
   <section>
     <h3>Scenes</h3>
     <div class="grid" id="slots"></div>
+    <div class="row" style="margin-top:10px">
+      <button onclick="location.href='/api/export'">⬇ Export all scenes</button>
+      <span class="file"><button>⬆ Import</button><input type="file" id="importFile" accept=".json,application/json"></span>
+    </div>
   </section>
 </div>
 
@@ -518,11 +535,12 @@ try {
 
 // ---------- objects panel ----------
 let objSig = '';
+const SHAPES = ['▭ Rectangle', '◯ Circle', '▢ Rounded', '△ Triangle', '⬡ Hexagon'];
 function objName(x, i) { return x.name || ('Object ' + (i + 1)); }
 function renderObjects() {
   const box = $('objs');
   if (box.contains(document.activeElement) && document.activeElement.tagName !== 'BUTTON') return; // don't disturb typing/sliding
-  const sig = JSON.stringify([sel, S.surfaces.map(x => [x.id, x.name, x.type, x.effect, x.color, x.opacity, x.visible, x.locked, x.media, x.text])]);
+  const sig = JSON.stringify([sel, S.surfaces.map(x => [x.id, x.name, x.type, x.effect, x.color, x.opacity, x.visible, x.locked, x.media, x.text, x.shape, x.feather])]);
   if (sig === objSig) return;
   objSig = sig;
   if (!S.surfaces.length) { box.innerHTML = '<span class="hint">No objects yet – tap Add.</span>'; return; }
@@ -541,11 +559,16 @@ function renderObjects() {
         <select onfocus="pick(${x.id},true)" onchange="if(this.value!=='cur')api('set',{s:${x.id},effect:this.value})">${cur}${opts}</select>
         <input type="color" value="${x.color}" onchange="api('set',{s:${x.id},color:this.value})">
       </div>
+      <div class="ctl">
+        <select onfocus="pick(${x.id},true)" onchange="api('set',{s:${x.id},shape:this.value})">${SHAPES.map((n, k) => `<option value="${k}" ${k === (x.shape | 0) ? 'selected' : ''}>${n}</option>`).join('')}</select>
+        <span style="font-size:12px;color:var(--mut)">Soft</span>
+        <input type="range" min="0" max="0.3" step="0.01" value="${x.feather || 0}" style="max-width:110px" onchange="api('set',{s:${x.id},feather:this.value})">
+      </div>
       <div class="ctl"><span style="font-size:13px;color:var(--mut)">☀</span>
         <input type="range" min="0" max="1" step="0.01" value="${x.opacity}" onchange="api('set',{s:${x.id},opacity:this.value})"></div>
     </div>`;
   }).join('');
-  box.querySelectorAll('select').forEach((el, i) => { const x = S.surfaces[i]; if (x.type === 'EFFECT') el.value = String(x.effect); });
+  box.querySelectorAll('.obj').forEach((card, i) => { const x = S.surfaces[i], el = card.querySelector('select'); if (el && x.type === 'EFFECT') el.value = String(x.effect); });
 }
 
 function esc(t) { return String(t).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
@@ -587,6 +610,11 @@ document.querySelectorAll('.pad [data-d]').forEach(b => {
   ['pointerup', 'pointerleave', 'pointercancel'].forEach(ev => b.addEventListener(ev, () => { if (timer) outlinesOffSoon(); stop(); }));
 });
 
+$('importFile').addEventListener('change', e => {
+  const f = e.target.files[0]; if (!f) return; e.target.value = '';
+  if (!confirm('Replace the current show with ' + f.name + '?')) return;
+  f.text().then(t => fetch('/api/import', { method: 'POST', body: t })).then(r => r.json()).then(apply).catch(() => alert('Import failed'));
+});
 $('file').addEventListener('change', e => { const f = e.target.files[0]; if (f) upload(f, sel, 'prog'); e.target.value = ''; });
 $('songFile').addEventListener('change', e => {
   const f = e.target.files[0]; if (!f) return; e.target.value = '';
@@ -634,7 +662,8 @@ const GL = { ok: false };
     const ws = S.wishes || [], now = Date.now();
     if (!ws.length) return { t: '💌 Scan the code\nand send your wish!', start: 0 };
     const n = ws[ws.length - 1];
-    const wt = w => '“' + w.msg + '”\n— ' + (w.name || 'a guest');
+    const wrap = (t, m) => { const out = []; let ln = ''; for (const wd of t.split(' ')) { if (ln && (ln + ' ' + wd).length > m) { out.push(ln); ln = wd; } else ln = ln ? ln + ' ' + wd : wd; } out.push(ln); return out.join('\n'); };
+    const wt = w => '“' + wrap(w.msg, 26) + '”\n— ' + (w.name || 'a guest');
     if (now - n.time < 9000) return { t: wt(n), start: n.time };
     const slot = Math.floor(now / 7000);
     return { t: wt(ws[slot % ws.length]), start: slot * 7000 };
@@ -653,7 +682,7 @@ const GL = { ok: false };
     const u = n => gl.getUniformLocation(p, n);
     return { p, aPos: gl.getAttribLocation(p, 'aPos'), aTex: gl.getAttribLocation(p, 'aTex'),
       uTime: u('uTime'), uColor: u('uColor'), uOpacity: u('uOpacity'), uEffect: u('uEffect'), uTex: u('uTex'),
-      uCount: u('uCount'), uSeed: u('uSeed'), uZoom: u('uZoom'), uFade: u('uFade') };
+      uCount: u('uCount'), uSeed: u('uSeed'), uShape: u('uShape'), uFeather: u('uFeather'), uZoom: u('uZoom'), uFade: u('uFade') };
   }
   function qWeights(p) {
     const [x0, y0, x1, y1, x2, y2, x3, y3] = p, ax = x2 - x0, ay = y2 - y0, bx = x3 - x1, by = y3 - y1, den = ax * by - ay * bx;
@@ -777,7 +806,15 @@ const GL = { ok: false };
     };
     S.surfaces.forEach((s, idx) => {
       phase[s.id] = ((phase[s.id] || 0) + dt * s.speed) % 36000;
-      if (S.blackout || !s.visible) return;
+      if (S.blackout || !s.visible || s.type === 'MASK') return;
+      const bt = S.burst ? S.burst.t + (now - S._rcvd) / 1000 : -1;
+      if (bt >= 0 && bt < S.burst.dur && !['TEXT', 'WISHES', 'QR'].includes(s.type)) {
+        quad(s.pts); gl.useProgram(fx.p); attrs(fx);
+        gl.uniform1i(fx.uEffect, S.burst.effect); gl.uniform1f(fx.uTime, bt); gl.uniform1f(fx.uSeed, s.id % 50);
+        gl.uniform3fv(fx.uColor, rgb(s.color)); gl.uniform1f(fx.uOpacity, s.opacity * Math.min(1, (S.burst.dur - bt) / 0.8));
+        gl.uniform1f(fx.uShape, s.shape | 0); gl.uniform1f(fx.uFeather, s.feather || 0);
+        gl.drawArrays(gl.TRIANGLE_FAN, 0, 4); return;
+      }
       if (cdOn) { cdDraw(s.pts, s.type === 'TEXT', s.text || S.partyMessage || 'Happy Birthday!', s.opacity, phase[s.id], s.id); return; }
       const p = s.pts, q = qWeights(p), d = [];
       for (let i = 0; i < 4; i++) d.push(p[i * 2] * 2 - 1, 1 - p[i * 2 + 1] * 2, UV[i * 2] * q[i], UV[i * 2 + 1] * q[i], q[i]);
@@ -807,6 +844,14 @@ const GL = { ok: false };
         gl.uniform1i(pr.uEffect, e); gl.uniform1f(pr.uTime, phase[s.id]); gl.uniform3fv(pr.uColor, rgb(s.color));
       }
       gl.uniform1f(pr.uOpacity, s.opacity);
+      gl.uniform1f(pr.uShape, s.shape | 0); gl.uniform1f(pr.uFeather, s.feather || 0);
+      gl.drawArrays(gl.TRIANGLE_FAN, 0, 4);
+    });
+    if (!S.blackout) S.surfaces.forEach(s => {
+      if (!s.visible || s.type !== 'MASK') return;
+      quad(s.pts); gl.useProgram(fx.p); attrs(fx);
+      gl.uniform1i(fx.uEffect, 0); gl.uniform3fv(fx.uColor, [0, 0, 0]); gl.uniform1f(fx.uOpacity, 1);
+      gl.uniform1f(fx.uShape, s.shape | 0); gl.uniform1f(fx.uFeather, s.feather || 0);
       gl.drawArrays(gl.TRIANGLE_FAN, 0, 4);
     });
     if (cdOn && !S.blackout && !S.surfaces.some(s => s.visible && s.type === 'TEXT'))

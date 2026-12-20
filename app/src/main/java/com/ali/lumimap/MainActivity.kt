@@ -57,6 +57,7 @@ class MainActivity : Activity() {
         private const val REQ_IMAGE = 11
         private const val REQ_VIDEO = 12
         private const val SLOTS = 4
+        private val SHAPES = listOf("Rectangle", "Circle / ellipse", "Rounded", "Triangle", "Hexagon")
         private val COLORS = listOf(
             "Cyan" to 0x00E5FF, "White" to 0xFFFFFF, "Warm white" to 0xFFD9A0, "Red" to 0xFF2030,
             "Orange" to 0xFF7A00, "Yellow" to 0xFFE600, "Green" to 0x20FF50, "Teal" to 0x00C9A7,
@@ -364,6 +365,24 @@ class MainActivity : Activity() {
             items.add("♪  Video sound: ${onOff(Scene.videoSound)}" to {
                 synchronized(Scene.lock) { Scene.videoSound = !Scene.videoSound; Scene.changed() }
             })
+            items.add("🎉  Party buttons  ›" to {
+                menu("Party buttons", listOf(
+                    "🎆  Fireworks now" to { synchronized(Scene.lock) { Scene.burst("fireworks") } },
+                    "🎉  Confetti burst" to { synchronized(Scene.lock) { Scene.burst("confetti") } },
+                    "🎀  Ribbons" to { synchronized(Scene.lock) { Scene.burst("ribbons") } },
+                    "🎗  Streamers" to { synchronized(Scene.lock) { Scene.burst("streamers") } },
+                    "⚡  Flash" to { synchronized(Scene.lock) { Scene.burst("flash") } }
+                ))
+            })
+            items.add("⬛  Add a mask (blocks light on a TV, window…)" to {
+                synchronized(Scene.lock) {
+                    val m = Scene.add()
+                    floatArrayOf(0.4f, 0.35f, 0.6f, 0.35f, 0.6f, 0.65f, 0.4f, 0.65f).copyInto(m.pts)
+                    m.type = ContentType.MASK; m.name = "Mask"
+                    Scene.changed()
+                }
+                setEditing(true)
+            })
             items.add("🎵  Music  ›" to { showMusicMenu() })
             items.add("💌  Guest wishes wall  ›" to { showWishesMenu() })
             items.add("💾  Scenes (save / load)  ›" to { showScenesMenu() })
@@ -389,6 +408,14 @@ class MainActivity : Activity() {
             })
             items.add("🖼  Use an image  ›" to { showMediaMenu(ContentType.IMAGE) })
             items.add("🎬  Use a video  ›" to { showMediaMenu(ContentType.VIDEO) })
+            items.add("⬭  Shape: ${SHAPES[s.shape.coerceIn(0, 4)]}  ›" to {
+                menu("Shape", SHAPES.mapIndexed { i, n -> n to { synchronized(Scene.lock) { Scene.selectedSurface()?.shape = i; Scene.changed() } } })
+            })
+            items.add("◌  Soft edge: ${(s.feather * 100 / 0.3f).toInt()}%  ›" to {
+                menu("Soft edge", listOf(0, 10, 25, 50, 75, 100).map { v ->
+                    "$v%" to { synchronized(Scene.lock) { Scene.selectedSurface()?.feather = v / 100f * 0.3f; Scene.changed() } }
+                })
+            })
             items.add("✏  Edit corners" to { setEditing(true) })
             items.add("⧉  Duplicate surface" to { synchronized(Scene.lock) { Scene.selectedSurface()?.let { Scene.duplicate(it) } }; Unit })
             items.add("⟲  Reset shape to rectangle" to { synchronized(Scene.lock) { Scene.selectedSurface()?.resetRect(); Scene.changed() } })
@@ -718,6 +745,30 @@ class MainActivity : Activity() {
             }
             true
         } catch (e: Exception) { false }
+    }
+
+    fun exportJson(): JSONObject {
+        val o = JSONObject()
+        o.put("app", "LumiMap"); o.put("version", 1)
+        o.put("scene", synchronized(Scene.lock) { Scene.toJson() })
+        val slots = JSONObject()
+        for (i in 1..SLOTS) prefs.getString("slot$i", null)?.let { slots.put(i.toString(), JSONObject(it)) }
+        o.put("slots", slots)
+        return o
+    }
+
+    fun importJson(o: JSONObject) {
+        val scene = o.optJSONObject("scene") ?: if (o.has("surfaces")) o else null
+        val ed = prefs.edit()
+        o.optJSONObject("slots")?.let { sl -> for (i in 1..SLOTS) sl.optJSONObject(i.toString())?.let { ed.putString("slot$i", it.toString()) } }
+        ed.apply()
+        if (scene != null) synchronized(Scene.lock) {
+            val keep = ArrayList(Scene.wishes); val seq = Scene.wishSeq; val cl = Scene.clean
+            Scene.loadJson(scene)
+            Scene.wishes.clear(); Scene.wishes.addAll(keep); Scene.wishSeq = seq; Scene.clean = cl
+            Scene.editing = false
+        }
+        toast("Scenes imported")
     }
 
     fun slotInfo(): List<Boolean> = (1..SLOTS).map { prefs.contains("slot$it") }
