@@ -49,6 +49,7 @@ class MainActivity : Activity() {
     private var savedRevision = -1L
     private var hintUntil = 0L
     private var okLongPressed = false
+    private var tvEditing = false   // editing started with the projector remote
     private var tone: ToneGenerator? = null
     private val beepToken = Any()
 
@@ -162,11 +163,11 @@ class MainActivity : Activity() {
         val text: String? = synchronized(Scene.lock) {
             val s = Scene.selectedSurface()
             when {
-                Scene.editing && s != null ->
+                Scene.editing && s != null && (tvEditing || !Scene.clean) ->
                     "EDIT  •  Surface ${Scene.selected + 1}/${Scene.surfaces.size}  •  ${CORNER_NAMES[Scene.corner]}\n" +
                     "◀ ▲ ▼ ▶ move (hold = faster)   OK: next corner   Hold OK: menu   BACK: done"
-                Scene.editing -> "No surfaces yet. Hold OK → Add surface"
-                System.currentTimeMillis() < hintUntil ->
+                Scene.editing && (tvEditing || !Scene.clean) && s == null -> "No surfaces yet. Hold OK → Add surface"
+                !Scene.clean && System.currentTimeMillis() < hintUntil ->
                     "LumiMap  •  OK: menu   ◀ ▶: change visual   ▲ ▼: pick surface\n" +
                     "Edit live from your phone: scan the code or open ${remoteUrl()}"
                 else -> null
@@ -175,7 +176,7 @@ class MainActivity : Activity() {
         if (text == null) hud.visibility = View.GONE
         else { hud.text = text; hud.visibility = View.VISIBLE }
 
-        val showQr = System.currentTimeMillis() < hintUntil && localIp() != null
+        val showQr = !synchronized(Scene.lock) { Scene.clean } && System.currentTimeMillis() < hintUntil && localIp() != null
         if (showQr) {
             val url = remoteUrl()
             if (url != qrUrl) { qrUrl = url; qrView.setImageBitmap(qrBitmap(url, 440)) }
@@ -190,7 +191,10 @@ class MainActivity : Activity() {
         Bitmap.createBitmap(px, size, size, Bitmap.Config.ARGB_8888)
     } catch (e: Exception) { null }
 
-    private fun toast(msg: String) = runOnUiThread { Toast.makeText(this, msg, Toast.LENGTH_SHORT).show() }
+    /** Pop-up message on the wall; skipped in clean projection mode. */
+    private fun toast(msg: String) = runOnUiThread {
+        if (!synchronized(Scene.lock) { Scene.clean }) Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
+    }
 
     fun remoteUrl(): String = "http://${localIp() ?: "<projector-ip>"}:${server.port}"
 
@@ -305,6 +309,7 @@ class MainActivity : Activity() {
     }
 
     private fun setEditing(on: Boolean) = synchronized(Scene.lock) {
+        tvEditing = on
         Scene.editing = on
         if (on) Scene.corner = 0
         Scene.changed()
@@ -336,6 +341,11 @@ class MainActivity : Activity() {
             if (Scene.editing) items.add("✔  Done editing" to { setEditing(false) })
             else if (s != null) items.add("✏  Edit corners of surface ${Scene.selected + 1}" to { setEditing(true) })
             if (s != null) items.add("▣  Surface ${Scene.selected + 1}/${Scene.surfaces.size}: ${s.label()}  ›" to { showSurfaceMenu() })
+            items.add("▦  Add several objects at once  ›" to {
+                menu("How many objects?", (2..8).map { n ->
+                    "$n objects" to { synchronized(Scene.lock) { Scene.addMany(n) }; Unit }
+                })
+            })
             items.add("＋  Add surface" to { synchronized(Scene.lock) { Scene.add() }; setEditing(true); Unit })
             if (Scene.surfaces.size > 1) items.add("⇄  Select next surface" to { stepSurface(1) })
             items.add("🎂  Birthday party  ›" to { showBirthdayMenu() })
@@ -347,6 +357,9 @@ class MainActivity : Activity() {
                 synchronized(Scene.lock) { Scene.gridAll = !Scene.gridAll; Scene.changed() }
             })
             items.add("■  Blackout: ${onOff(Scene.blackout)}" to { toggleBlackout() })
+            items.add("🧼  Clean projection (visuals only): ${onOff(Scene.clean)}" to {
+                synchronized(Scene.lock) { Scene.clean = !Scene.clean; Scene.changed() }
+            })
             items.add("♪  Video sound: ${onOff(Scene.videoSound)}" to {
                 synchronized(Scene.lock) { Scene.videoSound = !Scene.videoSound; Scene.changed() }
             })
@@ -655,7 +668,7 @@ class MainActivity : Activity() {
     fun loadSlot(i: Int): Boolean {
         val raw = prefs.getString("slot$i", null) ?: return false
         return try {
-            synchronized(Scene.lock) { val ed = Scene.editing; Scene.loadJson(JSONObject(raw)); Scene.editing = ed }
+            synchronized(Scene.lock) { val ed = Scene.editing; val cl = Scene.clean; Scene.loadJson(JSONObject(raw)); Scene.editing = ed; Scene.clean = cl }
             true
         } catch (e: Exception) { false }
     }

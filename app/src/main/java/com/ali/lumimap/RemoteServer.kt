@@ -123,7 +123,7 @@ class RemoteServer(private val act: MainActivity) {
                     val dy = (q["dy"]?.toFloatOrNull() ?: 0f) / 1080f
                     Scene.nudge(s, Scene.corner, dx, dy)
                 }
-                "add" -> Scene.add()
+                "add" -> { val n = q["n"]?.toIntOrNull() ?: 1; if (n > 1) Scene.addMany(n) else Scene.add() }
                 "birthday" -> Scene.birthdayParty(q["name"], q["baby"] == "1", q["age"]?.toIntOrNull())
                 "dup" -> s?.let { Scene.duplicate(it) }
                 "delete" -> s?.let { Scene.remove(it) }
@@ -134,6 +134,8 @@ class RemoteServer(private val act: MainActivity) {
                     q["speed"]?.toFloatOrNull()?.let { s.speed = it.coerceIn(0f, 10f) }
                     q["opacity"]?.toFloatOrNull()?.let { s.opacity = it.coerceIn(0f, 1f) }
                     q["visible"]?.let { s.visible = it == "1" || it == "true" }
+                    q["name"]?.let { s.name = it.trim().take(30).ifEmpty { null } }
+                    q["locked"]?.let { s.locked = it == "1" }
                     q["text"]?.let { tx -> if (tx.isNotBlank()) Scene.setText(s, tx, q["style"]?.toIntOrNull() ?: if (s.type == ContentType.TEXT) s.effect else 1) }
                     q["style"]?.toIntOrNull()?.let { if (s.type == ContentType.TEXT) s.effect = it.coerceIn(0, 3) }
                     q["media"]?.let { m -> if (File(Scene.mediaDir, Media.safeName(m)).exists()) Media.assign(s.id, Media.safeName(m)) }
@@ -143,6 +145,7 @@ class RemoteServer(private val act: MainActivity) {
                     q["grid"]?.let { Scene.gridAll = it == "1" }
                     q["auto"]?.let { Scene.autoShow = it == "1" }
                     q["party"]?.let { Scene.party = it == "1" }
+                    q["clean"]?.let { Scene.clean = it == "1" }
                     q["blackout"]?.let { Scene.blackout = it == "1" }
                     q["sound"]?.let { Scene.videoSound = it == "1" }
                     q["interval"]?.toFloatOrNull()?.let { Scene.autoInterval = it.coerceIn(2f, 120f) }

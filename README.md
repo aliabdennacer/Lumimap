@@ -28,6 +28,17 @@ remote page on any phone that is on the same Wi-Fi.
   **alignment grid on all surfaces**.
 - **4 scene slots** for saving and loading. Your work also saves automatically.
 
+## Many objects, each with its own controls
+Every shape on the wall is an **object** (a box, the cake, a door…). On the phone page the
+**Objects** panel lists them all. Give each one a name, pick its own visual, color and brightness,
+hide it, or 🔒 lock it so it can't be dragged by accident. **Add several…** creates 2–8 objects at once
+in a tidy grid, ready to drag onto your real objects.
+
+## Clean projection (visuals only)
+On by default. The projector shows **only your visuals**: no hints, QR code, pop-up messages or
+outlines. Outlines appear only when you choose to edit from the remote, or turn on
+"Show outlines on the wall while I drag" on the phone. Toggle it in Menu or under **Show** on the phone.
+
 ## Remote control (projector remote)
 | Mode | Key | Action |
 |---|---|---|

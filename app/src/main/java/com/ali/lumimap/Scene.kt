@@ -45,6 +45,8 @@ class Surface(var id: Int) {
     var speed = 1f
     var opacity = 1f
     var visible = true
+    var name: String? = null    // e.g. "Cake", "Left wall"
+    var locked = false          // can't be dragged from the phone
     var phase = 0f // animation clock, not saved
 
     fun resetRect() {
@@ -55,7 +57,8 @@ class Surface(var id: Int) {
     fun copyFrom(o: Surface) {
         o.pts.copyInto(pts)
         type = o.type; effect = o.effect; media = o.media; text = o.text; color = o.color
-        speed = o.speed; opacity = o.opacity; visible = o.visible
+        speed = o.speed; opacity = o.opacity; visible = o.visible; locked = o.locked
+        name = o.name?.let { "$it copy" }
     }
 
     fun label(): String = when (type) {
@@ -76,6 +79,8 @@ class Surface(var id: Int) {
         put("speed", speed.toDouble())
         put("opacity", opacity.toDouble())
         put("visible", visible)
+        put("name", name ?: JSONObject.NULL)
+        put("locked", locked)
         put("label", label())
     }
 
@@ -91,6 +96,8 @@ class Surface(var id: Int) {
             s.speed = o.optDouble("speed", 1.0).toFloat().coerceIn(0f, 10f)
             s.opacity = o.optDouble("opacity", 1.0).toFloat().coerceIn(0f, 1f)
             s.visible = o.optBoolean("visible", true)
+            s.name = if (o.isNull("name")) null else o.optString("name", "").ifEmpty { null }
+            s.locked = o.optBoolean("locked", false)
             s.text = if (o.isNull("text")) null else o.optString("text", "").ifEmpty { null }
             if ((s.type == ContentType.IMAGE || s.type == ContentType.VIDEO) && s.media == null) s.type = ContentType.EFFECT
             if (s.type == ContentType.TEXT && s.text == null) s.type = ContentType.EFFECT
@@ -111,6 +118,7 @@ object Scene {
     var autoShow = false
     var autoInterval = 8f
     var videoSound = false
+    var clean = true        // projector shows only the visuals (no hints, QR, pop-ups)
     var party = false       // Auto show uses the birthday pack
     var partyMessage = "Happy Birthday!"
     var babyTheme = false   // party uses the baby pack
@@ -138,6 +146,29 @@ object Scene {
         corner = 0
         changed()
         return s
+    }
+
+    /** Adds several objects at once, laid out in a neat grid. */
+    fun addMany(n: Int): List<Surface> {
+        val count = n.coerceIn(1, 12)
+        val cols = Math.ceil(Math.sqrt(count.toDouble())).toInt()
+        val rows = (count + cols - 1) / cols
+        val made = ArrayList<Surface>()
+        for (i in 0 until count) {
+            val c = i % cols; val r = i / cols
+            val x0 = 0.06f + 0.88f * c / cols; val x1 = 0.06f + 0.88f * (c + 1) / cols
+            val y0 = 0.08f + 0.84f * r / rows; val y1 = 0.08f + 0.84f * (r + 1) / rows
+            val gx = (x1 - x0) * 0.08f; val gy = (y1 - y0) * 0.08f
+            val s = Surface(nextId++)
+            floatArrayOf(x0 + gx, y0 + gy, x1 - gx, y0 + gy, x1 - gx, y1 - gy, x0 + gx, y1 - gy).copyInto(s.pts)
+            s.effect = Effects.auto[(surfaces.size) % Effects.auto.size]
+            surfaces.add(s)
+            made.add(s)
+        }
+        selected = surfaces.size - count
+        corner = 0
+        changed()
+        return made
     }
 
     fun duplicate(src: Surface): Surface {
@@ -177,6 +208,7 @@ object Scene {
         put("interval", autoInterval.toDouble())
         put("sound", videoSound)
         put("party", party)
+        put("clean", clean)
         put("partyMessage", partyMessage)
         put("babyTheme", babyTheme)
     }
@@ -252,6 +284,7 @@ object Scene {
         autoInterval = o.optDouble("interval", 8.0).toFloat().coerceIn(2f, 120f)
         videoSound = o.optBoolean("sound", false)
         party = o.optBoolean("party", false)
+        clean = o.optBoolean("clean", true)
         partyMessage = o.optString("partyMessage", "Happy Birthday!")
         babyTheme = o.optBoolean("babyTheme", false)
         changed()

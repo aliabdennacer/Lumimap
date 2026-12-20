@@ -27,6 +27,20 @@
   .cvwrap { position:relative; width:100%; }
   .rotate { display:none; position:absolute; top:10px; left:0; right:0; text-align:center; color:var(--mut); font-size:12px; pointer-events:none; }
   @media (orientation:portrait) { .stage.fs .rotate { display:block; } }
+  .objs { display:grid; gap:8px; grid-template-columns:minmax(0,1fr); }
+  .obj { min-width:0; grid-template-columns:minmax(0,1fr); border:1px solid var(--line); border-radius:12px; padding:10px; background:#10151f; display:grid; gap:8px; }
+  .obj.sel { border-color:var(--acc); box-shadow:0 0 0 1px var(--acc) inset; }
+  .obj .top { display:flex; gap:6px; align-items:center; min-width:0; }
+  .obj .num { width:28px; height:28px; border-radius:8px; display:grid; place-items:center; font-weight:700; font-size:13px; flex:none; }
+  .obj .nm { flex:1; min-width:0; background:transparent; border:1px solid transparent; color:var(--txt); font-weight:600; font-size:15px; font-family:inherit; padding:6px 8px; border-radius:8px; }
+  .obj .nm:focus { outline:none; border-color:#2f3747; background:#0b0f16; }
+  .obj .ib { padding:6px 9px; font-size:15px; background:transparent; }
+  .obj .ib.on { background:#24304a; border-color:#3a4d72; }
+  .obj .ctl { display:flex; gap:8px; align-items:center; min-width:0; }
+  .obj select { flex:1; min-width:0; background:#0f131b; color:var(--txt); border:1px solid #2f3747; border-radius:9px; padding:8px; font:inherit; font-size:14px; }
+  .obj input[type=color] { width:40px; height:36px; flex:none; }
+  .obj input[type=range] { flex:1; min-width:0; width:100%; }
+  .obj.dim { opacity:.55; }
   .inp { flex:1; min-width:0; width:100%; background:#0f131b; color:var(--txt); border:1px solid #2f3747; border-radius:10px; padding:10px 12px; font:inherit; resize:vertical; }
   .inp:focus { outline:none; border-color:var(--acc); }
   .bday { background:linear-gradient(135deg,rgba(255,60,172,.16),rgba(255,214,0,.10) 60%,rgba(0,229,255,.10)); border-color:#4a2a44; }
@@ -70,10 +84,15 @@
   <label class="chk"><input type="checkbox" id="autoOut" checked> Show outlines on the wall while I drag</label>
 
   <section>
-    <h3>Surfaces</h3>
-    <div class="row chips" id="chips"></div>
+    <h3>Objects</h3>
+    <div class="hint" style="margin:-4px 0 10px">Each object is one shape on the wall (a box, the cake, a door…). Tap a card to select it, then drag its corners above.</div>
+    <div class="objs" id="objs"></div>
     <div class="row" style="margin-top:10px">
-      <button onclick="api('add')">＋ Add</button>
+      <button onclick="api('add')">＋ Add 1</button>
+      <select id="addN" class="inp" style="flex:0 0 auto;width:auto" onchange="if(this.value>1){api('add',{n:this.value});this.value=1}">
+        <option value="1">＋ Add several…</option><option value="2">2 objects</option><option value="3">3 objects</option>
+        <option value="4">4 objects</option><option value="6">6 objects</option><option value="8">8 objects</option>
+      </select>
       <button onclick="api('dup',{s:sel})">⧉ Duplicate</button>
       <button onclick="api('reset',{s:sel})">⟲ Rectangle</button>
       <button id="visBtn" onclick="toggleVisible()">Hide</button>
@@ -229,7 +248,7 @@ function draw() {
     const cx = (p[0]+p[2]+p[4]+p[6]) / 4 * W, cy = (p[1]+p[3]+p[5]+p[7]) / 4 * H;
     ctx.shadowColor = '#000'; ctx.shadowBlur = 4 * dpr;
     ctx.fillStyle = s.visible ? '#fff' : '#777'; ctx.font = `${14*dpr}px system-ui`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-    ctx.fillText(String(n + 1), cx, cy); ctx.shadowBlur = 0;
+    ctx.fillText((s.locked ? '🔒 ' : '') + (n + 1) + (s.name ? ' · ' + s.name : ''), cx, cy); ctx.shadowBlur = 0;
     if (isSel) for (let i = 0; i < 4; i++) {
       const active = S.corner === i || S.corner === 4;
       ctx.beginPath(); ctx.arc(p[i*2] * W, p[i*2+1] * H, (active ? 11 : 8) * dpr, 0, 7);
@@ -255,11 +274,11 @@ cv.addEventListener('pointerdown', e => {
   const [x, y] = pos(e), r = cv.getBoundingClientRect(), th = 34 / r.width;
   let best = null, bd = 1e9;
   const order = [...S.surfaces].sort((a, b) => (b.id === sel) - (a.id === sel));
-  for (const s of order) for (let i = 0; i < 4; i++) {
+  for (const s of order) if (!s.locked) for (let i = 0; i < 4; i++) {
     const dx = s.pts[i*2] - x, dy = (s.pts[i*2+1] - y) * 9 / 16, d = Math.hypot(dx, dy);
     if (d < th && d < bd - 0.004) { bd = d; best = { s, c: i }; }
   }
-  if (!best) for (const s of [...S.surfaces].reverse()) if (inside(s.pts, x, y)) { best = { s, c: 4 }; break; }
+  if (!best) for (const s of [...S.surfaces].reverse()) if (inside(s.pts, x, y)) { if (s.locked) { pick(s.id); return; } best = { s, c: 4 }; break; }
   if (!best) return;
   sel = best.s.id;
   outlinesOn();
@@ -282,7 +301,9 @@ function endDrag() { if (!drag) return; const s = drag.s; drag = null; push(s, t
 
 // outlines on the wall while dragging (like editing in Lazy Lighting), then hide again
 let autoEdit = false, offTimer = null;
-try { $('autoOut').checked = localStorage.getItem('lm_autoOut') !== '0'; } catch (e) {}
+let autoOutPref = null;
+try { autoOutPref = localStorage.getItem('lm_autoOut'); } catch (e) {}
+$('autoOut').checked = autoOutPref === '1';
 $('autoOut').addEventListener('change', e => { try { localStorage.setItem('lm_autoOut', e.target.checked ? '1' : '0'); } catch (_) {} });
 function outlinesOn() {
   clearTimeout(offTimer);
@@ -316,8 +337,7 @@ function render() {
   draw();
   if (!S) return;
   const s = cur();
-  $('chips').innerHTML = S.surfaces.map((x, i) =>
-    `<button class="${x.id === sel ? 'sel' : ''}" onclick="pick(${x.id})">${i + 1} · ${esc(x.label)}</button>`).join('') || '<span class="hint">No surfaces – tap Add</span>';
+  renderObjects();
   $('corners').innerHTML = CORNERS.map((c, i) =>
     `<button class="${S.corner === i ? 'sel' : ''}" onclick="api('select',{s:sel,c:${i}})">${c}</button>`).join('');
   $('effects').innerHTML = S.effects.map((n, i) =>
@@ -334,7 +354,7 @@ function render() {
     `<button class="${s && s.media === m && s.type !== 'EFFECT' ? 'sel' : ''}" onclick="api('set',{s:sel,media:'${esc(m)}'})">${/\.(mp4|m4v|mkv|webm|mov|3gp|ts)$/i.test(m) ? '🎬' : '🖼'} ${esc(m)}</button>`).join('')
     : '<span class="hint">Nothing uploaded yet.</span>';
   const g = [['edit', 'Outlines on projector', S.editing], ['grid', 'Alignment grid', S.grid], ['auto', 'Auto show', S.autoShow], ['party', '🎂 Birthday-only auto show', S.party],
-             ['blackout', 'Blackout', S.blackout], ['sound', 'Video sound', S.sound]];
+             ['clean', '🧼 Clean projection (visuals only)', S.clean], ['blackout', 'Blackout', S.blackout], ['sound', 'Video sound', S.sound]];
   $('globals').innerHTML = g.map(([k, n, v]) =>
     `<button class="${v ? 'on' : ''}" onclick="api('global',{${k}:${v ? 0 : 1}})">${n}</button>`).join('');
   if (s && document.activeElement !== $('txt') && s.type === 'TEXT') $('txt').value = s.text || '';
@@ -347,6 +367,38 @@ function render() {
   $('slots').innerHTML = S.slots.map((has, i) =>
     `<button onclick="api('save',{slot:${i + 1}})">💾 Save ${i + 1}</button>` +
     `<button ${has ? '' : 'disabled style="opacity:.4"'} onclick="api('load',{slot:${i + 1}})">▶ Load ${i + 1}</button>`).join('');
+}
+
+// ---------- objects panel ----------
+let objSig = '';
+function objName(x, i) { return x.name || ('Object ' + (i + 1)); }
+function renderObjects() {
+  const box = $('objs');
+  if (box.contains(document.activeElement) && document.activeElement.tagName !== 'BUTTON') return; // don't disturb typing/sliding
+  const sig = JSON.stringify([sel, S.surfaces.map(x => [x.id, x.name, x.type, x.effect, x.color, x.opacity, x.visible, x.locked, x.media, x.text])]);
+  if (sig === objSig) return;
+  objSig = sig;
+  if (!S.surfaces.length) { box.innerHTML = '<span class="hint">No objects yet – tap Add.</span>'; return; }
+  const opts = S.effects.map((n, i) => `<option value="${i}">${esc(n)}</option>`).join('');
+  box.innerHTML = S.surfaces.map((x, i) => {
+    const cur = x.type === 'EFFECT' ? '' : `<option value="cur" selected>${esc(x.label)}</option>`;
+    return `<div class="obj ${x.id === sel ? 'sel' : ''} ${x.visible ? '' : 'dim'}" onclick="if(event.target===this||event.target.classList.contains('top'))pick(${x.id})">
+      <div class="top">
+        <span class="num" style="background:${x.color}33;color:${x.color};border:1px solid ${x.color}66">${i + 1}</span>
+        <input class="nm" value="${esc(objName(x, i))}" maxlength="30" onfocus="pick(${x.id},true)" onchange="api('set',{s:${x.id},name:this.value})">
+        <button class="ib ${x.visible ? '' : 'on'}" title="Show / hide" onclick="api('set',{s:${x.id},visible:${x.visible ? 0 : 1}})">${x.visible ? '👁' : '🚫'}</button>
+        <button class="ib ${x.locked ? 'on' : ''}" title="Lock position" onclick="api('set',{s:${x.id},locked:${x.locked ? 0 : 1}})">${x.locked ? '🔒' : '🔓'}</button>
+        <button class="ib" title="Select" onclick="pick(${x.id})">✎</button>
+      </div>
+      <div class="ctl">
+        <select onfocus="pick(${x.id},true)" onchange="if(this.value!=='cur')api('set',{s:${x.id},effect:this.value})">${cur}${opts}</select>
+        <input type="color" value="${x.color}" onchange="api('set',{s:${x.id},color:this.value})">
+      </div>
+      <div class="ctl"><span style="font-size:13px;color:var(--mut)">☀</span>
+        <input type="range" min="0" max="1" step="0.01" value="${x.opacity}" onchange="api('set',{s:${x.id},opacity:this.value})"></div>
+    </div>`;
+  }).join('');
+  box.querySelectorAll('select').forEach((el, i) => { const x = S.surfaces[i]; if (x.type === 'EFFECT') el.value = String(x.effect); });
 }
 
 function esc(t) { return String(t).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
@@ -363,7 +415,7 @@ function ribbonSign() {
   else api('add').then(st => { const n = st.surfaces[st.surfaces.length - 1]; api('set', { s: n.id, text: st.partyMessage || 'Happy Birthday!', style: 3 }); });
 }
 function sendText() { const t = $('txt').value.trim(); if (t) api('set', { s: sel, text: t }); }
-function pick(id) { sel = id; api('select', { s: id }); }
+function pick(id, quiet) { if (sel === id && quiet) return; sel = id; objSig = ''; draw(); api('select', { s: id }); }
 function toggleVisible() { const s = cur(); if (s) api('set', { s: sel, visible: s.visible ? 0 : 1 }); }
 function cycleStep() { stepPx = stepPx === 1 ? 5 : stepPx === 5 ? 20 : 1; $('stepBtn').textContent = stepPx + 'px'; }
 
