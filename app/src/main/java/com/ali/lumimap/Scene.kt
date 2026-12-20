@@ -4,7 +4,9 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 
-enum class ContentType { EFFECT, IMAGE, VIDEO, TEXT }
+enum class ContentType { EFFECT, IMAGE, VIDEO, TEXT, WISHES, QR }
+
+class Wish(val id: Int, val name: String, val msg: String, val time: Long)
 
 object Effects {
     val names = listOf(
@@ -66,6 +68,8 @@ class Surface(var id: Int) {
         ContentType.IMAGE -> "Image: ${media ?: "-"}"
         ContentType.VIDEO -> "Video: ${media ?: "-"}"
         ContentType.TEXT -> "Text: ${(text ?: "").replace("\n", " ")}"
+        ContentType.WISHES -> "💌 Guest wishes"
+        ContentType.QR -> "🔳 Guest QR code"
     }
 
     fun toJson(): JSONObject = JSONObject().apply {
@@ -119,6 +123,28 @@ object Scene {
     var autoInterval = 8f
     var videoSound = false
     var clean = true        // projector shows only the visuals (no hints, QR, pop-ups)
+    var calibrate = false   // white frame for photo calibration (not saved)
+    @Volatile var wishUrl = ""
+    val wishes = ArrayList<Wish>()
+    var wishSeq = 1
+
+    fun addWish(name: String, msg: String) {
+        wishes.add(Wish(wishSeq++, name.trim().take(30), msg.trim().take(120), System.currentTimeMillis()))
+        while (wishes.size > 60) wishes.removeAt(0)
+        changed()
+    }
+
+    /** What a wishes surface shows right now: text + when it started (for the entrance animation). */
+    fun wishDisplay(now: Long): Pair<String, Long> {
+        if (wishes.isEmpty()) return "💌 Scan the code\nand send your wish!" to 0L
+        val newest = wishes.last()
+        if (now - newest.time < 9000) return wishText(newest) to newest.time
+        val slot = now / 7000
+        val w = wishes[(slot % wishes.size).toInt()]
+        return wishText(w) to slot * 7000
+    }
+
+    private fun wishText(w: Wish) = "“${w.msg}”\n— ${w.name.ifEmpty { "a guest" }}"
     var party = false       // Auto show uses the birthday pack
     var partyMessage = "Happy Birthday!"
     var babyTheme = false   // party uses the baby pack
@@ -209,6 +235,9 @@ object Scene {
         put("sound", videoSound)
         put("party", party)
         put("clean", clean)
+        put("wishes", JSONArray().apply {
+            wishes.forEach { w -> put(JSONObject().put("id", w.id).put("name", w.name).put("msg", w.msg).put("time", w.time)) }
+        })
         put("partyMessage", partyMessage)
         put("babyTheme", babyTheme)
     }
@@ -285,6 +314,14 @@ object Scene {
         videoSound = o.optBoolean("sound", false)
         party = o.optBoolean("party", false)
         clean = o.optBoolean("clean", true)
+        wishes.clear()
+        o.optJSONArray("wishes")?.let { a ->
+            for (i in 0 until a.length()) {
+                val w = a.optJSONObject(i) ?: continue
+                wishes.add(Wish(w.optInt("id"), w.optString("name"), w.optString("msg"), w.optLong("time")))
+            }
+        }
+        wishSeq = (wishes.maxOfOrNull { it.id } ?: 0) + 1
         partyMessage = o.optString("partyMessage", "Happy Birthday!")
         babyTheme = o.optBoolean("babyTheme", false)
         changed()
@@ -294,6 +331,14 @@ object Scene {
 object Media {
     private val videoExt = setOf("mp4", "m4v", "mkv", "webm", "mov", "3gp", "ts")
     private val imageExt = setOf("jpg", "jpeg", "png", "webp", "bmp", "gif")
+    private val audioExt = setOf("mp3", "m4a", "aac", "wav", "ogg", "flac", "opus")
+
+    fun isAudio(name: String) = name.substringAfterLast('.', "").lowercase() in audioExt
+
+    fun audioFiles(): List<String> = Scene.mediaDir.listFiles()
+        ?.filter { it.isFile && isAudio(it.name) }
+        ?.sortedByDescending { it.lastModified() }
+        ?.map { it.name } ?: emptyList()
 
     fun typeOf(name: String): ContentType? {
         val ext = name.substringAfterLast('.', "").lowercase()

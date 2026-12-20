@@ -47,6 +47,11 @@
   .baby { background:linear-gradient(135deg,rgba(158,201,255,.2),rgba(255,179,209,.16) 60%,rgba(255,227,138,.12)); border-color:#3d4766; }
   button.babybtn { background:linear-gradient(90deg,#9ec9ff,#ffb3d1); color:#1b1f3a; border:0; font-weight:700; }
   button.party { background:linear-gradient(90deg,#ff3cac,#ffb000); color:#1a0010; border:0; font-weight:700; }
+  .pm { position:fixed; inset:0; z-index:80; background:#07090e; display:flex; flex-direction:column; }
+  .pm-head { display:flex; align-items:center; justify-content:space-between; padding:12px 14px; border-bottom:1px solid var(--line); }
+  .pm-body { padding:14px; overflow:auto; flex:1; }
+  .pm-body p { margin:0 0 12px; color:#cfd6e2; }
+  #pmCv { width:100%; display:block; border-radius:10px; touch-action:none; background:#000; }
   label.chk { display:flex; gap:8px; align-items:center; color:var(--mut); font-size:13px; margin-top:8px; }
   label.chk input { accent-color:var(--acc); width:18px; height:18px; }
   .hint { color:var(--mut); font-size:12px; margin:6px 2px 0; }
@@ -78,10 +83,14 @@
   <div class="stage" id="stage">
     <div class="cvwrap"><canvas id="gl"></canvas><canvas id="cv"></canvas></div>
     <div class="rotate">Turn your phone sideways for a bigger view</div>
-    <div class="stage-bar"><span class="live">● LIVE</span><button id="fsBtn" onclick="toggleFs()">⤢ Full screen</button></div>
+    <div class="stage-bar"><span class="live">● LIVE</span><button id="photoBtn" onclick="openPhoto()">📷 Wall photo</button><button id="fsBtn" style="margin-left:0" onclick="toggleFs()">⤢ Full screen</button></div>
   </div>
   <div class="hint">This is what's on the wall right now. Drag a corner dot to pin it, or drag inside a shape to move it. Changes show on the projector instantly.</div>
   <label class="chk"><input type="checkbox" id="autoOut" checked> Show outlines on the wall while I drag</label>
+  <div class="row" id="photoRow" style="display:none;margin-top:6px">
+    <label class="sl" style="flex:1;margin:0"><span>Photo see-through</span><input type="range" id="photoOver" min="0" max="0.9" step="0.05" value="0.4"></label>
+    <button onclick="photoOn=!photoOn;this.textContent=photoOn?'Hide photo':'Show photo'">Hide photo</button>
+  </div>
 
   <section>
     <h3>Objects</h3>
@@ -165,6 +174,37 @@
   </section>
 
   <section>
+    <h3>🎵 Music</h3>
+    <div class="row">
+      <span class="file"><button>⬆ Upload a song</button><input type="file" id="songFile" accept="audio/*,.mp3,.m4a,.wav,.ogg,.aac,.flac"></span>
+      <button onclick="api('music',{cmd:'pause'})">⏯</button>
+      <button onclick="api('music',{cmd:'stop'})">⏹</button>
+    </div>
+    <progress id="songProg" max="100" value="0"></progress>
+    <div class="hint" id="musicStatus" style="margin-top:8px">Plays through the projector's speaker. The visuals pulse on the beat and change every 16 beats in Auto show.</div>
+    <div class="grid media" id="songs" style="margin-top:10px"></div>
+    <div class="row" id="musicToggles" style="margin-top:10px"></div>
+  </section>
+
+  <section>
+    <h3>💌 Guest wishes wall</h3>
+    <div class="row" style="align-items:flex-start;gap:12px">
+      <img id="qrImg" alt="Guest QR code" style="width:110px;height:110px;border-radius:10px;background:#fff;flex:none">
+      <div style="flex:1;min-width:0">
+        <div class="hint" style="margin:0 0 6px">Guests scan this code (or open the link) on the same Wi-Fi and their wishes appear on the wall.</div>
+        <div id="wishUrl" style="font-size:13px;word-break:break-all;color:var(--acc)"></div>
+        <button style="margin-top:8px" onclick="copyWish()">Copy link</button>
+      </div>
+    </div>
+    <div class="row" style="margin-top:10px">
+      <button onclick="api('addkind',{kind:'wishes'})">＋ Wishes object</button>
+      <button onclick="api('addkind',{kind:'qr'})">＋ QR code object</button>
+      <button class="danger" onclick="if(confirm('Delete all wishes?'))api('wishclear')">Clear all</button>
+    </div>
+    <div id="wishList" style="margin-top:10px;display:grid;gap:6px"></div>
+  </section>
+
+  <section>
     <h3>Your videos &amp; images</h3>
     <div class="row">
       <span class="file"><button>⬆ Upload to this surface</button><input type="file" id="file" accept="video/*,image/*"></span>
@@ -183,6 +223,24 @@
     <h3>Scenes</h3>
     <div class="grid" id="slots"></div>
   </section>
+</div>
+
+<div id="pm" class="pm" style="display:none">
+  <div class="pm-head"><b id="pmTitle">Wall photo</b><button onclick="closePhoto(false)">✕</button></div>
+  <div id="pmStep1" class="pm-body">
+    <p>1. A white frame is now showing on the projector.</p>
+    <p>2. Stand near the projector and take a photo of the wall, with the <b>whole white frame</b> in the picture.</p>
+    <span class="file"><button class="party">📷 Take / choose photo</button><input type="file" id="photoFile" accept="image/*" capture="environment"></span>
+  </div>
+  <div id="pmStep2" class="pm-body" style="display:none">
+    <p id="pmHint">Tap the <b>top-left</b> corner of the white frame.</p>
+    <canvas id="pmCv"></canvas>
+    <div class="row" style="margin-top:10px">
+      <button onclick="pmUndo()">↶ Undo</button>
+      <button class="party" id="pmDone" onclick="closePhoto(true)" disabled>✓ Use this photo</button>
+    </div>
+    <div class="hint">Drag the dots to fine-tune. After this, the editor shows your real wall behind the shapes.</div>
+  </div>
 </div>
 
 <script>
@@ -338,6 +396,7 @@ function render() {
   if (!S) return;
   const s = cur();
   renderObjects();
+  renderMusic(); renderWishes();
   $('corners').innerHTML = CORNERS.map((c, i) =>
     `<button class="${S.corner === i ? 'sel' : ''}" onclick="api('select',{s:sel,c:${i}})">${c}</button>`).join('');
   $('effects').innerHTML = S.effects.map((n, i) =>
@@ -368,6 +427,94 @@ function render() {
     `<button onclick="api('save',{slot:${i + 1}})">💾 Save ${i + 1}</button>` +
     `<button ${has ? '' : 'disabled style="opacity:.4"'} onclick="api('load',{slot:${i + 1}})">▶ Load ${i + 1}</button>`).join('');
 }
+
+// ---------- music ----------
+function renderMusic() {
+  const m = S.music || {};
+  $('songs').innerHTML = (S.audio || []).length ? S.audio.map(n =>
+    `<button class="${m.current === n ? 'sel' : ''}" onclick="api('music',{play:'${esc(n)}'})">${m.current === n && m.playing ? '🔊' : '♫'} ${esc(n)}</button>`).join('')
+    : '<span class="hint">No songs yet. Upload an MP3 or M4A.</span>';
+  $('musicStatus').textContent = m.current
+    ? (m.playing ? 'Playing ' : 'Paused ') + m.current + (m.analyzed ? ' · beat sync ready' : ' · analyzing beats…')
+    : "Plays through the projector's speaker. The visuals pulse on the beat and change every 16 beats in Auto show.";
+  $('musicToggles').innerHTML =
+    `<button class="${m.reactive ? 'on' : ''}" onclick="api('music',{reactive:${m.reactive ? 0 : 1}})">✦ React to the beat</button>` +
+    `<button class="${m.loop ? 'on' : ''}" onclick="api('music',{loop:${m.loop ? 0 : 1}})">🔁 Loop</button>`;
+}
+function upload(f, surface, barId, done) {
+  const bar = $(barId); bar.style.display = 'block'; bar.value = 0;
+  const x = new XMLHttpRequest();
+  x.open('POST', `/api/upload?name=${encodeURIComponent(f.name)}` + (surface != null ? `&s=${surface}` : ''));
+  x.upload.onprogress = ev => { if (ev.lengthComputable) bar.value = ev.loaded / ev.total * 100; };
+  x.onload = () => { bar.style.display = 'none'; if (x.status === 200) { apply(JSON.parse(x.responseText)); done && done(); } else alert('Upload failed: ' + x.responseText); };
+  x.onerror = () => { bar.style.display = 'none'; alert('Upload failed – check Wi-Fi'); };
+  x.send(f);
+}
+
+// ---------- wishes ----------
+let wishSig = '';
+function renderWishes() {
+  if (S.wishUrl && $('wishUrl').textContent !== S.wishUrl) { $('wishUrl').textContent = S.wishUrl; $('qrImg').src = '/qr.png?u=' + encodeURIComponent(S.wishUrl); }
+  const ws = (S.wishes || []).slice().reverse();
+  const sig = ws.map(w => w.id).join(',');
+  if (sig === wishSig) return; wishSig = sig;
+  $('wishList').innerHTML = ws.length ? ws.map(w =>
+    `<div class="obj" style="display:flex;gap:8px;align-items:center;padding:8px 10px"><div style="flex:1;min-width:0" dir="auto"><b>${esc(w.name || 'A guest')}</b><div style="color:var(--mut);font-size:14px">${esc(w.msg)}</div></div>` +
+    `<button class="ib" onclick="api('wishdel',{id:${w.id}})">✖</button></div>`).join('')
+    : '<span class="hint">No wishes yet.</span>';
+}
+function copyWish() { const t = S && S.wishUrl; if (!t) return; (navigator.clipboard ? navigator.clipboard.writeText(t) : Promise.reject()).then(() => alert('Link copied'), () => prompt('Copy this link', t)); }
+
+// ---------- wall photo (calibrated background) ----------
+let photo = null, photoOn = true, pmPts = [], pmImg = null, pmDrag = -1;
+const PM_NAMES = ['top-left', 'top-right', 'bottom-right', 'bottom-left'];
+function openPhoto() { $('pm').style.display = 'flex'; $('pmStep1').style.display = 'block'; $('pmStep2').style.display = 'none'; pmPts = []; api('global', { calib: 1 }); }
+function closePhoto(use) {
+  api('global', { calib: 0 });
+  $('pm').style.display = 'none';
+  if (use && pmImg && pmPts.length === 4) {
+    photo = { img: pmImg, pts: pmPts.flat(), ver: Date.now() };
+    photoOn = true; $('photoRow').style.display = 'flex';
+    try {
+      const c = document.createElement('canvas'), k = Math.min(1, 1280 / Math.max(pmImg.width, pmImg.height));
+      c.width = Math.round(pmImg.width * k); c.height = Math.round(pmImg.height * k);
+      c.getContext('2d').drawImage(pmImg, 0, 0, c.width, c.height);
+      localStorage.setItem('lm_photo', JSON.stringify({ src: c.toDataURL('image/jpeg', 0.8), pts: photo.pts }));
+    } catch (e) {}
+  }
+}
+$('photoFile').addEventListener('change', e => {
+  const f = e.target.files[0]; if (!f) return;
+  const img = new Image();
+  img.onload = () => { pmImg = img; pmPts = []; $('pmStep1').style.display = 'none'; $('pmStep2').style.display = 'block'; pmSize(); pmDraw(); };
+  img.src = URL.createObjectURL(f);
+  e.target.value = '';
+});
+function pmSize() { const c = $('pmCv'), w = c.clientWidth, dpr = window.devicePixelRatio || 1; c.width = w * dpr; c.height = w * pmImg.height / pmImg.width * dpr; c.style.height = (w * pmImg.height / pmImg.width) + 'px'; }
+function pmDraw() {
+  const c = $('pmCv'), x = c.getContext('2d'), W = c.width, H = c.height, dpr = window.devicePixelRatio || 1;
+  x.drawImage(pmImg, 0, 0, W, H);
+  x.strokeStyle = '#00e5ff'; x.lineWidth = 2 * dpr; x.beginPath();
+  pmPts.forEach((p, i) => i ? x.lineTo(p[0] * W, p[1] * H) : x.moveTo(p[0] * W, p[1] * H));
+  if (pmPts.length === 4) x.closePath(); x.stroke();
+  pmPts.forEach((p, i) => { x.beginPath(); x.arc(p[0] * W, p[1] * H, 10 * dpr, 0, 7); x.fillStyle = '#ffe600'; x.fill(); x.fillStyle = '#000'; x.font = `bold ${11 * dpr}px system-ui`; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText(i + 1, p[0] * W, p[1] * H); });
+  $('pmHint').innerHTML = pmPts.length < 4 ? `Tap the <b>${PM_NAMES[pmPts.length]}</b> corner of the white frame.` : 'All 4 corners set. Drag a dot to adjust, then tap <b>Use this photo</b>.';
+  $('pmDone').disabled = pmPts.length !== 4;
+}
+function pmPos(e) { const r = $('pmCv').getBoundingClientRect(); return [(e.clientX - r.left) / r.width, (e.clientY - r.top) / r.height]; }
+$('pmCv').addEventListener('pointerdown', e => {
+  const [x, y] = pmPos(e), r = $('pmCv').getBoundingClientRect();
+  pmDrag = pmPts.findIndex(p => Math.hypot((p[0] - x) * r.width, (p[1] - y) * r.height) < 26);
+  if (pmDrag < 0 && pmPts.length < 4) { pmPts.push([x, y]); pmDrag = pmPts.length - 1; }
+  $('pmCv').setPointerCapture(e.pointerId); pmDraw();
+});
+$('pmCv').addEventListener('pointermove', e => { if (pmDrag < 0) return; pmPts[pmDrag] = pmPos(e).map(v => Math.min(1, Math.max(0, v))); pmDraw(); });
+$('pmCv').addEventListener('pointerup', () => { pmDrag = -1; });
+function pmUndo() { pmPts.pop(); pmDraw(); }
+try {
+  const saved = JSON.parse(localStorage.getItem('lm_photo') || 'null');
+  if (saved) { const img = new Image(); img.onload = () => { photo = { img, pts: saved.pts, ver: Date.now() }; $('photoRow').style.display = 'flex'; }; img.src = saved.src; }
+} catch (e) {}
 
 // ---------- objects panel ----------
 let objSig = '';
@@ -440,16 +587,10 @@ document.querySelectorAll('.pad [data-d]').forEach(b => {
   ['pointerup', 'pointerleave', 'pointercancel'].forEach(ev => b.addEventListener(ev, () => { if (timer) outlinesOffSoon(); stop(); }));
 });
 
-$('file').addEventListener('change', e => {
-  const f = e.target.files[0]; if (!f) return;
-  const bar = $('prog'); bar.style.display = 'block'; bar.value = 0;
-  const x = new XMLHttpRequest();
-  x.open('POST', `/api/upload?name=${encodeURIComponent(f.name)}&s=${sel}`);
-  x.upload.onprogress = ev => { if (ev.lengthComputable) bar.value = ev.loaded / ev.total * 100; };
-  x.onload = () => { bar.style.display = 'none'; e.target.value = '';
-    if (x.status === 200) apply(JSON.parse(x.responseText)); else alert('Upload failed: ' + x.responseText); };
-  x.onerror = () => { bar.style.display = 'none'; alert('Upload failed – check Wi-Fi'); };
-  x.send(f);
+$('file').addEventListener('change', e => { const f = e.target.files[0]; if (f) upload(f, sel, 'prog'); e.target.value = ''; });
+$('songFile').addEventListener('change', e => {
+  const f = e.target.files[0]; if (!f) return; e.target.value = '';
+  upload(f, null, 'songProg', () => api('music', { play: f.name.replace(/[^A-Za-z0-9._-]/g, '_').replace(/^[_.]+|[_.]+$/g, '') }));
 });
 
 // ---------- live preview: same shader the projector runs ----------
@@ -463,6 +604,45 @@ const GL = { ok: false };
   const AUTO = [1, 2, 3, 4, 5, 6, 7, 8, 11, 12, 13, 14, 15], BDAY = [16, 30, 17, 18, 31, 19, 20, 21], BABY = [24, 25, 26, 27, 28, 29], UV = [0, 0, 1, 0, 1, 1, 0, 1];
   const buf = gl.createBuffer(), media = {}, phase = {};
   const texts = {};
+  let photoProg = null, photoTex = null, photoVer = 0, qrTex = null, qrReady = false;
+  const PHOTO_VS = 'attribute vec2 aPos; varying vec2 vUV; void main(){ vUV = vec2(aPos.x * 0.5 + 0.5, 0.5 - aPos.y * 0.5); gl_Position = vec4(aPos, 0.0, 1.0); }';
+  const PHOTO_FS = 'precision highp float; varying vec2 vUV; uniform sampler2D uTex; uniform mat3 uH; uniform float uA;' +
+    'void main(){ vec3 p = uH * vec3(vUV, 1.0); vec2 t = p.xy / p.z; float inb = step(0.0, t.x) * step(t.x, 1.0) * step(0.0, t.y) * step(t.y, 1.0);' +
+    ' gl_FragColor = vec4(texture2D(uTex, t).rgb, inb * uA); }';
+  const fullBuf = gl.createBuffer();
+  gl.bindBuffer(gl.ARRAY_BUFFER, fullBuf); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, 1, 1, -1, 1]), gl.STATIC_DRAW);
+  function sq2quad(q) { // Heckbert: unit square -> quad (TL,TR,BR,BL)
+    const [x0, y0, x1, y1, x2, y2, x3, y3] = q, dx1 = x1 - x2, dx2 = x3 - x2, dy1 = y1 - y2, dy2 = y3 - y2, sx = x0 - x1 + x2 - x3, sy = y0 - y1 + y2 - y3;
+    let g = 0, h = 0;
+    if (Math.abs(sx) > 1e-9 || Math.abs(sy) > 1e-9) { const den = dx1 * dy2 - dx2 * dy1; g = (sx * dy2 - dx2 * sy) / den; h = (dx1 * sy - sx * dy1) / den; }
+    const a = x1 - x0 + g * x1, b = x3 - x0 + h * x3, c = x0, d = y1 - y0 + g * y1, e = y3 - y0 + h * y3, f = y0;
+    return [a, d, g, b, e, h, c, f, 1]; // column-major mat3
+  }
+  function drawPhoto(alpha) {
+    if (!photo || !photoOn || !photoProg) return;
+    if (photoVer !== photo.ver) { if (!photoTex) photoTex = newTex(); upload(photoTex, photo.img); photoVer = photo.ver; }
+    gl.useProgram(photoProg.p);
+    gl.bindBuffer(gl.ARRAY_BUFFER, fullBuf);
+    gl.enableVertexAttribArray(photoProg.aPos); gl.vertexAttribPointer(photoProg.aPos, 2, gl.FLOAT, false, 8, 0);
+    for (let i = 0; i < 4; i++) if (i !== photoProg.aPos) gl.disableVertexAttribArray(i);
+    gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, photoTex); gl.uniform1i(photoProg.uTex, 0);
+    gl.uniformMatrix3fv(photoProg.uH, false, new Float32Array(sq2quad(photo.pts)));
+    gl.uniform1f(photoProg.uA, alpha);
+    gl.drawArrays(gl.TRIANGLE_FAN, 0, 4);
+  }
+  function wishNow() {
+    const ws = S.wishes || [], now = Date.now();
+    if (!ws.length) return { t: '💌 Scan the code\nand send your wish!', start: 0 };
+    const n = ws[ws.length - 1];
+    const wt = w => '“' + w.msg + '”\n— ' + (w.name || 'a guest');
+    if (now - n.time < 9000) return { t: wt(n), start: n.time };
+    const slot = Math.floor(now / 7000);
+    return { t: wt(ws[slot % ws.length]), start: slot * 7000 };
+  }
+  function getQr() {
+    if (!qrTex) { qrTex = newTex(); const im = new Image(); im.onload = () => { qrReady = upload(qrTex, im); }; im.src = '/qr.png'; }
+    return qrReady ? qrTex : null;
+  }
   let fx = null, tx = null, txp = null, last = performance.now(), clock = 0;
 
   function build(fs) {
@@ -509,8 +689,8 @@ const GL = { ok: false };
     return m.ready ? m.tex : null;
   }
   const cdCache = {};
-  function cdTex(text, pts) {
-    const asp = aspOf(pts), key = text + '|' + asp;
+  function cdTex(text, pts, mult) {
+    const asp = aspOf(pts) * (mult || 1), key = text + '|' + asp;
     if (!cdCache[key]) { cdCache[key] = newTex(); upload(cdCache[key], textCanvas(text, asp)); }
     return cdCache[key];
   }
@@ -564,6 +744,7 @@ const GL = { ok: false };
     if (!S) return;
     for (const k in media) media[k].used = false;
     gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+    drawPhoto(1);
     const N = S.countdownFrom || 10;
     const cdT = S.countdown >= 0 ? S.countdown + (now - S._rcvd) / 1000 : -1;
     const cdOn = cdT >= 0 && cdT < N + 15;
@@ -600,8 +781,14 @@ const GL = { ok: false };
       if (cdOn) { cdDraw(s.pts, s.type === 'TEXT', s.text || S.partyMessage || 'Happy Birthday!', s.opacity, phase[s.id], s.id); return; }
       const p = s.pts, q = qWeights(p), d = [];
       for (let i = 0; i < 4; i++) d.push(p[i * 2] * 2 - 1, 1 - p[i * 2 + 1] * 2, UV[i * 2] * q[i], UV[i * 2 + 1] * q[i], q[i]);
-      const isText = !S.grid && s.type === 'TEXT' && s.text && txp;
-      const tex = isText ? textTex(s) : (!S.grid && (s.type === 'IMAGE' || s.type === 'VIDEO') && s.media) ? mediaTex(s.media, s.type) : null;
+      const isWish = !S.grid && s.type === 'WISHES' && txp;
+      const isText = (!S.grid && s.type === 'TEXT' && s.text && txp) || isWish;
+      let wz = 1;
+      let tex;
+      if (isWish) { const w = wishNow(); tex = cdTex(s.effect === 3 ? w.t.replace(/\n/g, ' ') : w.t, s.pts, s.effect === 3 ? 1.33 : 1); if (w.start) wz = 0.55 + 0.45 * Math.min(1, (Date.now() - w.start) / 700); }
+      else if (isText) tex = textTex(s);
+      else if (!S.grid && s.type === 'QR') tex = getQr();
+      else tex = (!S.grid && (s.type === 'IMAGE' || s.type === 'VIDEO') && s.media) ? mediaTex(s.media, s.type) : null;
       const pr = isText ? txp : tex ? tx : fx;
       gl.useProgram(pr.p);
       gl.bindBuffer(gl.ARRAY_BUFFER, buf); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(d), gl.DYNAMIC_DRAW);
@@ -610,7 +797,7 @@ const GL = { ok: false };
       if (isText) {
         gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, tex); gl.uniform1i(pr.uTex, 0);
         gl.uniform1i(pr.uEffect, Math.max(0, Math.min(3, s.effect | 0))); gl.uniform1f(pr.uTime, phase[s.id]); gl.uniform3fv(pr.uColor, rgb(s.color));
-        gl.uniform1f(pr.uZoom, 1); gl.uniform1f(pr.uFade, 1);
+        gl.uniform1f(pr.uZoom, wz); gl.uniform1f(pr.uFade, 1);
       } else if (tex) {
         gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, tex); gl.uniform1i(pr.uTex, 0);
       } else {
@@ -624,11 +811,19 @@ const GL = { ok: false };
     });
     if (cdOn && !S.blackout && !S.surfaces.some(s => s.visible && s.type === 'TEXT'))
       cdDraw([0.12, 0.25, 0.88, 0.25, 0.88, 0.75, 0.12, 0.75], true, S.partyMessage || 'Happy Birthday!', 1, clock);
+    drawPhoto(+$('photoOver').value);
     for (const k in media) { const m = media[k]; if (m.type === 'VIDEO') { if (m.used && m.el.paused) m.el.play().catch(() => {}); else if (!m.used && !m.el.paused) m.el.pause(); } }
   }
 
   fetch('/shader').then(r => r.text()).then(src => {
     fx = build(src); tx = build(TEX_FS);
+    (function () {
+      const mk = (t, src) => { const s = gl.createShader(t); gl.shaderSource(s, src); gl.compileShader(s); return s; };
+      const p = gl.createProgram();
+      gl.attachShader(p, mk(gl.VERTEX_SHADER, PHOTO_VS)); gl.attachShader(p, mk(gl.FRAGMENT_SHADER, PHOTO_FS)); gl.linkProgram(p);
+      if (gl.getProgramParameter(p, gl.LINK_STATUS))
+        photoProg = { p, aPos: gl.getAttribLocation(p, 'aPos'), uTex: gl.getUniformLocation(p, 'uTex'), uH: gl.getUniformLocation(p, 'uH'), uA: gl.getUniformLocation(p, 'uA') };
+    })();
     if (!fx || !tx) return;
     fetch('/shader-text').then(r => r.text()).then(t => { txp = build(t); }).catch(() => {});
     GL.ok = true; draw();

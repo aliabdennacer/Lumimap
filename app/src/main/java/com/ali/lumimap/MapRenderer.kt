@@ -13,6 +13,9 @@ import android.opengl.GLSurfaceView
 import android.opengl.GLUtils
 import android.opengl.Matrix
 import android.os.SystemClock
+import com.google.zxing.BarcodeFormat
+import com.google.zxing.EncodeHintType
+import com.google.zxing.qrcode.QRCodeWriter
 import android.util.Log
 import android.view.Surface as AndroidSurface
 import java.io.File
@@ -124,6 +127,10 @@ class MapRenderer : GLSurfaceView.Renderer {
     private val videos = HashMap<Int, VideoSlot>()
     private val texts = HashMap<Int, TextSlot>()
     private val countTex = HashMap<String, Int>()   // countdown digits and message
+    private val music = FloatArray(3)               // level, beat pulse, active
+    private var qrTex = 0
+    private var qrFor = ""
+    private val wishStart = HashMap<Int, Long>()
     private val overlaySurface = Surface(-1).apply {
         floatArrayOf(0.12f, 0.25f, 0.88f, 0.25f, 0.88f, 0.75f, 0.12f, 0.75f).copyInto(pts)
         type = ContentType.TEXT
@@ -138,6 +145,7 @@ class MapRenderer : GLSurfaceView.Renderer {
         images.clear()
         texts.clear()
         countTex.clear()
+        qrTex = 0; qrFor = ""
         effectProg = Prog(buildProgram(Shaders.QUAD_VS, Shaders.EFFECT_FS))
         imageProg = Prog(buildProgram(Shaders.QUAD_VS, Shaders.IMAGE_FS))
         videoProg = Prog(buildProgram(Shaders.QUAD_VS, Shaders.VIDEO_FS))
@@ -169,12 +177,14 @@ class MapRenderer : GLSurfaceView.Renderer {
             GLES20.glEnable(GLES20.GL_BLEND)
             GLES20.glBlendFunc(GLES20.GL_SRC_ALPHA, GLES20.GL_ONE_MINUS_SRC_ALPHA)
             val cd = countdownState()
+            MusicEngine.sample(dt, music)
+            val boost = if (music[2] > 0f) 1f + 1.6f * music[1] + 0.6f * music[0] else 1f
             for ((idx, s) in Scene.surfaces.withIndex()) {
-                s.phase += dt * s.speed
+                s.phase += dt * s.speed * boost
                 if (s.phase > 36000f) s.phase -= 36000f
                 if (Scene.blackout || !s.visible) continue
-                if (cd != null && drawCountdown(s, cd)) continue
-                drawSurface(s, idx)
+                if (cd == null || !drawCountdown(s, cd)) drawSurface(s, idx)
+                if (music[2] > 0f && s.type != ContentType.QR) musicOverlay()
             }
             if (cd != null && !Scene.blackout && Scene.surfaces.none { it.visible && it.type == ContentType.TEXT }) {
                 overlaySurface.text = Scene.partyMessage
@@ -182,6 +192,7 @@ class MapRenderer : GLSurfaceView.Renderer {
                 drawCountdown(overlaySurface, cd)
             }
             if (Scene.editing) drawOverlay()
+            if (Scene.calibrate) drawCalibration()
             GLES20.glDisable(GLES20.GL_BLEND)
         }
     }
@@ -202,14 +213,19 @@ class MapRenderer : GLSurfaceView.Renderer {
             } else {
                 images.remove(s.id)?.let { deleteTex(it.tex) }
             }
-            if (s.type == ContentType.TEXT && s.text != null) {
+            val shown: String? = when (s.type) {
+                ContentType.TEXT -> s.text
+                ContentType.WISHES -> Scene.wishDisplay(System.currentTimeMillis()).let { (t, start) -> wishStart[s.id] = start; t }
+                else -> null
+            }
+            if (shown != null) {
                 val ribbon = s.effect == 3
-                val key = s.text + "|" + aspectBucket(s) + "|" + ribbon
+                val key = shown + "|" + aspectBucket(s) + "|" + ribbon
                 val cur = texts[s.id]
                 if (cur == null || cur.key != key) {
                     cur?.let { deleteTex(it.tex) }
                     // the ribbon band is 0.8 wide x 0.6 tall of the surface
-                    texts[s.id] = TextSlot(key, makeTextTexture(if (ribbon) s.text!!.replace("\n", " ") else s.text!!, aspectBucket(s) / 4f * if (ribbon) 1.33f else 1f))
+                    texts[s.id] = TextSlot(key, makeTextTexture(if (ribbon) shown.replace("\n", " ") else shown, aspectBucket(s) / 4f * if (ribbon) 1.33f else 1f))
                 }
             } else {
                 texts.remove(s.id)?.let { deleteTex(it.tex) }
@@ -377,6 +393,78 @@ class MapRenderer : GLSurfaceView.Renderer {
         return true
     }
 
+    /** Dims the surface between beats and flashes it on each beat. Uses the quad already in quadBuf. */
+    private fun musicOverlay() {
+        val p = lineProg
+        GLES20.glUseProgram(p.id)
+        quadBuf.position(0)
+        GLES20.glEnableVertexAttribArray(p.aPos)
+        GLES20.glVertexAttribPointer(p.aPos, 2, GLES20.GL_FLOAT, false, 20, quadBuf)
+        val dim = (1f - (0.4f + 0.6f * music[0])) * 0.6f
+        if (dim > 0.01f) {
+            GLES20.glUniform4f(p.uCol, 0f, 0f, 0f, dim)
+            GLES20.glDrawArrays(GLES20.GL_TRIANGLE_FAN, 0, 4)
+        }
+        if (music[1] > 0.02f) {
+            GLES20.glBlendFunc(GLES20.GL_SRC_ALPHA, GLES20.GL_ONE)
+            GLES20.glUniform4f(p.uCol, 0.55f, 0.75f, 1f, music[1] * 0.32f)
+            GLES20.glDrawArrays(GLES20.GL_TRIANGLE_FAN, 0, 4)
+            GLES20.glBlendFunc(GLES20.GL_SRC_ALPHA, GLES20.GL_ONE_MINUS_SRC_ALPHA)
+        }
+        GLES20.glDisableVertexAttribArray(p.aPos)
+    }
+
+    /** QR code for guests (links to the wishes page). */
+    private fun ensureQr(): Boolean {
+        val url = Scene.wishUrl
+        if (url.isEmpty()) return false
+        if (url != qrFor || qrTex == 0) {
+            deleteTex(qrTex)
+            qrFor = url
+            qrTex = try {
+                val size = 512
+                val m = QRCodeWriter().encode(url, BarcodeFormat.QR_CODE, size, size, mapOf(EncodeHintType.MARGIN to 2))
+                val px = IntArray(size * size)
+                for (y in 0 until size) for (x in 0 until size) px[y * size + x] = if (m.get(x, y)) 0xFF000000.toInt() else -1
+                val bmp = Bitmap.createBitmap(px, size, size, Bitmap.Config.ARGB_8888)
+                val ids = IntArray(1)
+                GLES20.glGenTextures(1, ids, 0)
+                GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, ids[0])
+                GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MIN_FILTER, GLES20.GL_NEAREST)
+                GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MAG_FILTER, GLES20.GL_NEAREST)
+                GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_WRAP_S, GLES20.GL_CLAMP_TO_EDGE)
+                GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_WRAP_T, GLES20.GL_CLAMP_TO_EDGE)
+                GLUtils.texImage2D(GLES20.GL_TEXTURE_2D, 0, bmp, 0)
+                bmp.recycle()
+                ids[0]
+            } catch (e: Exception) { Log.e(TAG, "qr", e); 0 }
+        }
+        return qrTex != 0
+    }
+
+    /** Bright frame with corner targets, so a phone photo can find the projector's edges. */
+    private fun drawCalibration() {
+        val p = lineProg
+        GLES20.glUseProgram(p.id)
+        GLES20.glEnableVertexAttribArray(p.aPos)
+        GLES20.glUniform4f(p.uCol, 1f, 1f, 1f, 1f)
+        val tx = 6f / width * 2f; val ty = 6f / height * 2f
+        fun rect(x0: Float, y0: Float, x1: Float, y1: Float) {
+            lineBuf.clear(); lineBuf.put(x0).put(y0).put(x1).put(y0).put(x1).put(y1).put(x0).put(y1); lineBuf.position(0)
+            GLES20.glVertexAttribPointer(p.aPos, 2, GLES20.GL_FLOAT, false, 8, lineBuf)
+            GLES20.glDrawArrays(GLES20.GL_TRIANGLE_FAN, 0, 4)
+        }
+        rect(-1f, 1f - ty, 1f, 1f); rect(-1f, -1f, 1f, -1f + ty)
+        rect(-1f, -1f, -1f + tx, 1f); rect(1f - tx, -1f, 1f, 1f)
+        val cx = 40f / width * 2f; val cy = 40f / height * 2f
+        GLES20.glUniform4f(p.uCol, 0f, 0.9f, 1f, 1f)
+        rect(-1f, 1f - cy, -1f + cx, 1f); rect(1f - cx, 1f - cy, 1f, 1f)
+        rect(1f - cx, -1f, 1f, -1f + cy); rect(-1f, -1f, -1f + cx, -1f + cy)
+        GLES20.glUniform4f(p.uCol, 1f, 1f, 1f, 0.5f)
+        rect(-tx / 3f, -0.06f, tx / 3f, 0.06f); rect(-0.035f, -ty / 3f, 0.035f, ty / 3f)
+        GLES20.glDisableVertexAttribArray(p.aPos)
+    }
+
     private fun fillQuad(s: Surface) {
         computeQ(s.pts)
         quadBuf.clear()
@@ -414,7 +502,14 @@ class MapRenderer : GLSurfaceView.Renderer {
                 GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, img.tex)
                 GLES20.glUniform1i(p.uTex, 0)
             }
-            !Scene.gridAll && s.type == ContentType.TEXT && txt != null && txt.tex != 0 -> {
+            !Scene.gridAll && s.type == ContentType.QR && ensureQr() -> {
+                p = imageProg
+                GLES20.glUseProgram(p.id)
+                GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
+                GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, qrTex)
+                GLES20.glUniform1i(p.uTex, 0)
+            }
+            !Scene.gridAll && (s.type == ContentType.TEXT || s.type == ContentType.WISHES) && txt != null && txt.tex != 0 -> {
                 p = textProg
                 GLES20.glUseProgram(p.id)
                 GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
@@ -422,8 +517,18 @@ class MapRenderer : GLSurfaceView.Renderer {
                 GLES20.glUniform1i(p.uTex, 0)
                 GLES20.glUniform1i(p.uEffect, s.effect.coerceIn(0, 3))
                 GLES20.glUniform1f(p.uTime, s.phase)
-                GLES20.glUniform1f(p.uZoom, 1f)
-                GLES20.glUniform1f(p.uFade, 1f)
+                var zoom = 1f
+                var fade = 1f
+                if (s.type == ContentType.WISHES) {
+                    val start = wishStart[s.id] ?: 0L
+                    if (start > 0L) {
+                        val age = (System.currentTimeMillis() - start) / 1000f
+                        zoom = 0.55f + 0.45f * easeOut(age / 0.7f)
+                        fade = (age / 0.3f).coerceIn(0f, 1f)
+                    }
+                }
+                GLES20.glUniform1f(p.uZoom, zoom)
+                GLES20.glUniform1f(p.uFade, fade)
                 GLES20.glUniform3f(
                     p.uColor,
                     ((s.color shr 16) and 0xFF) / 255f,
@@ -448,7 +553,7 @@ class MapRenderer : GLSurfaceView.Renderer {
                     Scene.autoShow -> {
                         val list = Scene.autoList()
                         val base = list.indexOf(s.effect).coerceAtLeast(0)
-                        val step = (clock / Scene.autoInterval).toInt()
+                        val step = if (music[2] > 0f) MusicEngine.beatCount / 16 else (clock / Scene.autoInterval).toInt()
                         list[(base + step + index) % list.size]
                     }
                     else -> s.effect

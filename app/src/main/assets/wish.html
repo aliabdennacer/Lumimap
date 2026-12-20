@@ -1,0 +1,96 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1">
+<title>Send a wish 💌</title>
+<style>
+  :root { --acc:#4d8dff; --acc2:#9fd0ff; }
+  * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
+  body { margin:0; min-height:100vh; font:16px/1.45 system-ui,-apple-system,Segoe UI,Roboto,"Noto Naskh Arabic",sans-serif; color:#eef3fb;
+    background:radial-gradient(120% 70% at 50% 0%, #163a8a 0%, #0a1430 55%, #050914 100%); display:flex; justify-content:center; }
+  .wrap { width:100%; max-width:460px; padding:28px 20px 40px; }
+  .badge { width:64px; height:64px; border-radius:20px; display:grid; place-items:center; font-size:34px; margin:6px auto 14px;
+    background:linear-gradient(135deg,#2f6bff,#8fd3ff); box-shadow:0 12px 40px -10px #2f6bff; }
+  h1 { text-align:center; font-size:26px; margin:0; letter-spacing:-.01em; }
+  .ar { text-align:center; color:#a9bbd9; margin:4px 0 22px; font-size:17px; }
+  label { display:block; font-size:13px; color:#a9bbd9; margin:14px 0 6px; }
+  input, textarea { width:100%; border-radius:14px; border:1px solid #2a3c66; background:rgba(10,20,45,.7); color:#fff; font:inherit; padding:13px 14px; }
+  textarea { min-height:110px; resize:none; }
+  input:focus, textarea:focus { outline:none; border-color:var(--acc); box-shadow:0 0 0 3px rgba(77,141,255,.25); }
+  .count { text-align:right; font-size:12px; color:#7f92b5; margin-top:4px; }
+  .emo { display:flex; flex-wrap:wrap; gap:8px; margin-top:12px; }
+  .emo button { font-size:22px; width:46px; height:46px; border-radius:12px; border:1px solid #2a3c66; background:rgba(255,255,255,.04); }
+  .quick { display:flex; flex-wrap:wrap; gap:8px; margin-top:12px; }
+  .quick button { border-radius:999px; border:1px solid #2a3c66; background:rgba(255,255,255,.04); color:#dbe6f8; padding:8px 12px; font:inherit; font-size:14px; }
+  .send { margin-top:22px; width:100%; border:0; border-radius:16px; padding:16px; font:700 17px system-ui,sans-serif; color:#04122e;
+    background:linear-gradient(90deg,#9fd0ff,#4d8dff); box-shadow:0 12px 36px -12px #4d8dff; }
+  .send:disabled { opacity:.5; }
+  .done { display:none; text-align:center; margin-top:30px; }
+  .done .big { font-size:64px; animation:pop .6s ease; }
+  .done h2 { margin:10px 0 6px; }
+  .done p { color:#a9bbd9; margin:0 0 20px; }
+  .again { border:1px solid #2a3c66; background:transparent; color:#dbe6f8; border-radius:14px; padding:12px 18px; font:inherit; }
+  .err { color:#ff8fa3; font-size:14px; margin-top:10px; min-height:20px; text-align:center; }
+  @keyframes pop { 0% { transform:scale(.3); opacity:0 } 70% { transform:scale(1.15) } 100% { transform:scale(1); opacity:1 } }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div id="form">
+    <div class="badge">💌</div>
+    <h1>Send your wish</h1>
+    <div class="ar" dir="rtl" lang="ar">أرسل أمنيتك وستظهر على الجدار</div>
+
+    <label for="name">Your name · الاسم</label>
+    <input id="name" maxlength="30" placeholder="e.g. Sara" autocomplete="name">
+
+    <label for="msg">Your message · رسالتك</label>
+    <textarea id="msg" maxlength="120" placeholder="Happy birthday! 🎉"></textarea>
+    <div class="count"><span id="n">0</span>/120</div>
+
+    <div class="quick">
+      <button data-t="Happy birthday! 🎂">Happy birthday! 🎂</button>
+      <button data-t="Many happy returns! 🎉">Many happy returns!</button>
+      <button data-t="كل عام وأنت بخير 🎉" dir="rtl">كل عام وأنت بخير</button>
+      <button data-t="عيد ميلاد سعيد 🎂" dir="rtl">عيد ميلاد سعيد</button>
+    </div>
+    <div class="emo">
+      <button>🎂</button><button>🎉</button><button>🎈</button><button>💙</button><button>🥳</button><button>✨</button><button>🎁</button><button>🌟</button>
+    </div>
+
+    <button class="send" id="send">Send to the wall ✨</button>
+    <div class="err" id="err"></div>
+  </div>
+
+  <div class="done" id="done">
+    <div class="big">✨</div>
+    <h2>Your wish is on the wall!</h2>
+    <p dir="auto">Look up 👀 · انظر إلى الجدار</p>
+    <button class="again" id="again">Send another</button>
+  </div>
+</div>
+<script>
+const $ = id => document.getElementById(id);
+const msg = $('msg');
+try { $('name').value = localStorage.getItem('lm_wname') || ''; } catch (e) {}
+msg.addEventListener('input', () => { $('n').textContent = msg.value.length; msg.dir = /[\u0600-\u06FF]/.test(msg.value) ? 'rtl' : 'ltr'; });
+document.querySelectorAll('.emo button').forEach(b => b.onclick = () => { if (msg.value.length < 118) { msg.value += b.textContent; msg.dispatchEvent(new Event('input')); } });
+document.querySelectorAll('.quick button').forEach(b => b.onclick = () => { msg.value = b.dataset.t; msg.dispatchEvent(new Event('input')); });
+$('send').onclick = () => {
+  const m = msg.value.trim(), nm = $('name').value.trim();
+  if (!m) { $('err').textContent = 'Write a message first'; return; }
+  try { localStorage.setItem('lm_wname', nm); } catch (e) {}
+  $('send').disabled = true; $('err').textContent = '';
+  fetch('/api/wish?' + new URLSearchParams({ name: nm, msg: m }), { method: 'POST' })
+    .then(r => r.json()).then(r => {
+      $('send').disabled = false;
+      if (r.ok) { $('form').style.display = 'none'; $('done').style.display = 'block'; msg.value = ''; $('n').textContent = 0; }
+      else if (r.wait) $('err').textContent = 'Please wait ' + r.wait + ' s before sending another wish';
+      else $('err').textContent = 'Could not send, try again';
+    }).catch(() => { $('send').disabled = false; $('err').textContent = 'Not connected. Are you on the same Wi-Fi?'; });
+};
+$('again').onclick = () => { $('done').style.display = 'none'; $('form').style.display = 'block'; };
+</script>
+</body>
+</html>

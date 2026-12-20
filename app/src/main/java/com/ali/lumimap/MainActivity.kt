@@ -153,6 +153,7 @@ class MainActivity : Activity() {
         override fun run() {
             updateHud()
             if (Scene.revision != savedRevision) saveAutosave()
+            localIp()?.let { Scene.wishUrl = "http://$it:${server.port}/wish" }
             handler.postDelayed(this, 300)
         }
     }
@@ -363,6 +364,8 @@ class MainActivity : Activity() {
             items.add("♪  Video sound: ${onOff(Scene.videoSound)}" to {
                 synchronized(Scene.lock) { Scene.videoSound = !Scene.videoSound; Scene.changed() }
             })
+            items.add("🎵  Music  ›" to { showMusicMenu() })
+            items.add("💌  Guest wishes wall  ›" to { showWishesMenu() })
             items.add("💾  Scenes (save / load)  ›" to { showScenesMenu() })
             items.add("📱  Phone remote: ${remoteUrl()}" to { showRemoteInfo() })
             items.add("⏻  Exit" to { confirmExit() })
@@ -523,6 +526,43 @@ class MainActivity : Activity() {
         input.requestFocus()
     }
 
+    private fun showMusicMenu() {
+        val items = ArrayList<Pair<String, () -> Unit>>()
+        MusicEngine.current?.let { cur ->
+            items.add((if (MusicEngine.playing) "⏸  Pause $cur" else "▶  Resume $cur") to { MusicEngine.togglePause(); Unit })
+            items.add("⏹  Stop music" to { MusicEngine.stop(); Unit })
+        }
+        items.add("✦  Visuals react to the beat: ${onOff(MusicEngine.reactive)}" to { MusicEngine.reactive = !MusicEngine.reactive })
+        items.add("🔁  Loop song: ${onOff(MusicEngine.loop)}" to { MusicEngine.setLoop(!MusicEngine.loop); Unit })
+        val songs = Media.audioFiles()
+        if (songs.isEmpty()) items.add("📱  Upload songs from your phone…" to { showRemoteInfo() })
+        songs.forEach { f -> items.add("♫  $f" to { MusicEngine.play(f); Unit }) }
+        menu("Music", items)
+    }
+
+    private fun showWishesMenu() {
+        val n = synchronized(Scene.lock) { Scene.wishes.size }
+        menu("Guest wishes ($n)", listOf(
+            "＋  Add a wishes wall object" to {
+                synchronized(Scene.lock) {
+                    val s = Scene.add()
+                    floatArrayOf(0.15f, 0.3f, 0.85f, 0.3f, 0.85f, 0.7f, 0.15f, 0.7f).copyInto(s.pts)
+                    s.type = ContentType.WISHES; s.effect = 1
+                    Scene.changed()
+                }
+            },
+            "＋  Add a guest QR code object" to {
+                synchronized(Scene.lock) {
+                    val s = Scene.add()
+                    floatArrayOf(0.8f, 0.62f, 0.95f, 0.62f, 0.95f, 0.9f, 0.8f, 0.9f).copyInto(s.pts)
+                    s.type = ContentType.QR
+                    Scene.changed()
+                }
+            },
+            "🗑  Clear all wishes" to { synchronized(Scene.lock) { Scene.wishes.clear(); Scene.changed() } }
+        ))
+    }
+
     private fun showColorMenu() {
         menu("Color", COLORS.map { (n, c) ->
             n to { synchronized(Scene.lock) { Scene.selectedSurface()?.color = c; Scene.changed() } }
@@ -633,6 +673,7 @@ class MainActivity : Activity() {
 
     /** Called by the phone remote after an upload. */
     fun onMediaUploaded(surfaceId: Int?, name: String) {
+        if (Media.isAudio(name)) { toast("Song received: $name"); return }
         synchronized(Scene.lock) { Media.assign(surfaceId, name) }
         toast("Received $name")
     }
@@ -668,7 +709,13 @@ class MainActivity : Activity() {
     fun loadSlot(i: Int): Boolean {
         val raw = prefs.getString("slot$i", null) ?: return false
         return try {
-            synchronized(Scene.lock) { val ed = Scene.editing; val cl = Scene.clean; Scene.loadJson(JSONObject(raw)); Scene.editing = ed; Scene.clean = cl }
+            synchronized(Scene.lock) {
+                val ed = Scene.editing; val cl = Scene.clean
+                val keep = ArrayList(Scene.wishes); val seq = Scene.wishSeq
+                Scene.loadJson(JSONObject(raw))
+                Scene.editing = ed; Scene.clean = cl
+                Scene.wishes.clear(); Scene.wishes.addAll(keep); Scene.wishSeq = seq
+            }
             true
         } catch (e: Exception) { false }
     }

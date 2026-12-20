@@ -21,6 +21,7 @@ import kotlin.concurrent.thread
 class RemoteServer(private val act: MainActivity) {
 
     val port = 8080
+    private val lastWish = HashMap<String, Long>()
     @Volatile private var running = false
     private var serverSocket: ServerSocket? = null
 
@@ -80,6 +81,27 @@ class RemoteServer(private val act: MainActivity) {
                     val html = act.assets.open("remote.html").use { it.readBytes() }
                     send(out, 200, "text/html; charset=utf-8", html)
                 }
+                path == "/wish" || path == "/w" -> {
+                    val html = act.assets.open("wish.html").use { it.readBytes() }
+                    send(out, 200, "text/html; charset=utf-8", html)
+                }
+                path == "/qr.png" -> send(out, 200, "image/png", qrPng())
+                path == "/api/wish" -> {
+                    if (length > 0) skip(inp, length)
+                    val ip = sock.inetAddress?.hostAddress ?: "?"
+                    val now = System.currentTimeMillis()
+                    val msg = query["msg"]?.trim().orEmpty()
+                    val wait = synchronized(lastWish) { ((lastWish[ip] ?: 0L) + 8000L - now).coerceAtLeast(0L) }
+                    val res = JSONObject()
+                    if (msg.isEmpty()) res.put("ok", false).put("error", "empty")
+                    else if (wait > 0) res.put("ok", false).put("wait", (wait + 999) / 1000)
+                    else {
+                        synchronized(lastWish) { lastWish[ip] = now }
+                        synchronized(Scene.lock) { Scene.addWish(query["name"].orEmpty(), msg) }
+                        res.put("ok", true)
+                    }
+                    sendJson(out, res)
+                }
                 path == "/shader-text" -> send(out, 200, "text/plain; charset=utf-8", Shaders.TEXT_FS.trimStart().toByteArray())
                 path == "/shader" -> send(out, 200, "text/plain; charset=utf-8", Shaders.EFFECT_FS.trimStart().toByteArray())
                 path.startsWith("/media/") -> serveMedia(out, URLDecoder.decode(path.removePrefix("/media/"), "UTF-8"), range)
@@ -105,6 +127,13 @@ class RemoteServer(private val act: MainActivity) {
             "save" -> { q["slot"]?.toIntOrNull()?.let { act.saveSlot(it) }; return }
             "load" -> { q["slot"]?.toIntOrNull()?.let { act.loadSlot(it) }; return }
             "countdown" -> { act.startCountdown(q["n"]?.toIntOrNull() ?: 10); return }
+            "music" -> {
+                q["reactive"]?.let { MusicEngine.reactive = it == "1" }
+                q["loop"]?.let { MusicEngine.setLoop(it == "1") }
+                q["play"]?.let { n -> val name = Media.safeName(n); if (File(Scene.mediaDir, name).isFile) MusicEngine.play(name) }
+                when (q["cmd"]) { "pause" -> MusicEngine.togglePause(); "stop" -> MusicEngine.stop() }
+                return
+            }
         }
         synchronized(Scene.lock) {
             val s = q["s"]?.toIntOrNull()?.let { Scene.byId(it) } ?: Scene.selectedSurface()
@@ -123,6 +152,15 @@ class RemoteServer(private val act: MainActivity) {
                     val dy = (q["dy"]?.toFloatOrNull() ?: 0f) / 1080f
                     Scene.nudge(s, Scene.corner, dx, dy)
                 }
+                "addkind" -> {
+                    val n = Scene.add()
+                    when (q["kind"]) {
+                        "wishes" -> { floatArrayOf(0.15f, 0.3f, 0.85f, 0.3f, 0.85f, 0.7f, 0.15f, 0.7f).copyInto(n.pts); n.type = ContentType.WISHES; n.effect = 1; n.name = "Wishes" }
+                        "qr" -> { floatArrayOf(0.8f, 0.62f, 0.95f, 0.62f, 0.95f, 0.9f, 0.8f, 0.9f).copyInto(n.pts); n.type = ContentType.QR; n.name = "Guest QR" }
+                    }
+                }
+                "wishdel" -> q["id"]?.toIntOrNull()?.let { id -> Scene.wishes.removeAll { it.id == id } }
+                "wishclear" -> Scene.wishes.clear()
                 "add" -> { val n = q["n"]?.toIntOrNull() ?: 1; if (n > 1) Scene.addMany(n) else Scene.add() }
                 "birthday" -> Scene.birthdayParty(q["name"], q["baby"] == "1", q["age"]?.toIntOrNull())
                 "dup" -> s?.let { Scene.duplicate(it) }
@@ -135,9 +173,13 @@ class RemoteServer(private val act: MainActivity) {
                     q["opacity"]?.toFloatOrNull()?.let { s.opacity = it.coerceIn(0f, 1f) }
                     q["visible"]?.let { s.visible = it == "1" || it == "true" }
                     q["name"]?.let { s.name = it.trim().take(30).ifEmpty { null } }
+                    when (q["kind"]) {
+                        "wishes" -> { s.type = ContentType.WISHES; if (q["style"] == null) s.effect = 1 }
+                        "qr" -> s.type = ContentType.QR
+                    }
                     q["locked"]?.let { s.locked = it == "1" }
                     q["text"]?.let { tx -> if (tx.isNotBlank()) Scene.setText(s, tx, q["style"]?.toIntOrNull() ?: if (s.type == ContentType.TEXT) s.effect else 1) }
-                    q["style"]?.toIntOrNull()?.let { if (s.type == ContentType.TEXT) s.effect = it.coerceIn(0, 3) }
+                    q["style"]?.toIntOrNull()?.let { if (s.type == ContentType.TEXT || s.type == ContentType.WISHES) s.effect = it.coerceIn(0, 3) }
                     q["media"]?.let { m -> if (File(Scene.mediaDir, Media.safeName(m)).exists()) Media.assign(s.id, Media.safeName(m)) }
                 }
                 "global" -> {
@@ -146,6 +188,7 @@ class RemoteServer(private val act: MainActivity) {
                     q["auto"]?.let { Scene.autoShow = it == "1" }
                     q["party"]?.let { Scene.party = it == "1" }
                     q["clean"]?.let { Scene.clean = it == "1" }
+                    q["calib"]?.let { Scene.calibrate = it == "1" }
                     q["blackout"]?.let { Scene.blackout = it == "1" }
                     q["sound"]?.let { Scene.videoSound = it == "1" }
                     q["interval"]?.toFloatOrNull()?.let { Scene.autoInterval = it.coerceIn(2f, 120f) }
@@ -172,6 +215,15 @@ class RemoteServer(private val act: MainActivity) {
             val cs = Scene.countdownStart
             put("countdown", if (cs == 0L) -1.0 else (android.os.SystemClock.elapsedRealtime() - cs) / 1000.0)
             put("countdownFrom", Scene.countdownFrom)
+            put("calib", Scene.calibrate)
+            put("wishUrl", Scene.wishUrl)
+            put("audio", JSONArray(Media.audioFiles()))
+            put("music", JSONObject()
+                .put("current", MusicEngine.current ?: JSONObject.NULL)
+                .put("playing", MusicEngine.playing)
+                .put("analyzed", MusicEngine.analyzed)
+                .put("reactive", MusicEngine.reactive)
+                .put("loop", MusicEngine.loop))
             put("media", JSONArray(Media.files()))
             put("slots", JSONArray(act.slotInfo()))
         }
@@ -225,7 +277,7 @@ class RemoteServer(private val act: MainActivity) {
     private fun upload(inp: InputStream, length: Long, rawName: String?): String {
         if (length <= 0) throw IllegalArgumentException("empty upload")
         val name = Media.safeName(rawName)
-        if (Media.typeOf(name) == null) throw IllegalArgumentException("unsupported file type")
+        if (Media.typeOf(name) == null && !Media.isAudio(name)) throw IllegalArgumentException("unsupported file type")
         val tmp = File(Scene.mediaDir, "$name.part")
         tmp.outputStream().buffered(1 shl 16).use { o ->
             val buf = ByteArray(1 shl 16)
@@ -241,6 +293,20 @@ class RemoteServer(private val act: MainActivity) {
         dest.delete()
         if (!tmp.renameTo(dest)) throw IllegalStateException("cannot save file")
         return name
+    }
+
+    private fun qrPng(): ByteArray {
+        val url = Scene.wishUrl.ifEmpty { "http://lumimap" }
+        val size = 360
+        val m = com.google.zxing.qrcode.QRCodeWriter().encode(url, com.google.zxing.BarcodeFormat.QR_CODE, size, size,
+            mapOf(com.google.zxing.EncodeHintType.MARGIN to 2))
+        val px = IntArray(size * size)
+        for (y in 0 until size) for (x in 0 until size) px[y * size + x] = if (m.get(x, y)) 0xFF000000.toInt() else -1
+        val bmp = android.graphics.Bitmap.createBitmap(px, size, size, android.graphics.Bitmap.Config.ARGB_8888)
+        val bos = java.io.ByteArrayOutputStream()
+        bmp.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, bos)
+        bmp.recycle()
+        return bos.toByteArray()
     }
 
     private fun skip(inp: InputStream, length: Long) {
