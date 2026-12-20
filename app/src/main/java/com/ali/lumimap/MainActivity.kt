@@ -368,8 +368,8 @@ class MainActivity : Activity() {
             items.add("🔤  Show text…" to { askText("Text on this surface", s.text ?: "Happy Birthday!") { t ->
                 synchronized(Scene.lock) { Scene.selectedSurface()?.let { Scene.setText(it, t, if (it.type == ContentType.TEXT) it.effect else 1) } }
             } })
-            if (s.type == ContentType.TEXT) items.add("🌈  Text style: ${Effects.TEXT_STYLES[s.effect.coerceIn(0, 1)]}" to {
-                synchronized(Scene.lock) { Scene.selectedSurface()?.let { it.effect = 1 - it.effect.coerceIn(0, 1) }; Scene.changed() }
+            if (s.type == ContentType.TEXT) items.add("🌈  Text style: ${Effects.TEXT_STYLES[s.effect.coerceIn(0, 2)]}" to {
+                synchronized(Scene.lock) { Scene.selectedSurface()?.let { it.effect = (it.effect.coerceIn(0, 2) + 1) % 3 }; Scene.changed() }
             })
             items.add("🖼  Use an image  ›" to { showMediaMenu(ContentType.IMAGE) })
             items.add("🎬  Use a video  ›" to { showMediaMenu(ContentType.VIDEO) })
@@ -408,6 +408,24 @@ class MainActivity : Activity() {
                     synchronized(Scene.lock) { Scene.birthdayParty(name) }
                     toast("Happy birthday${if (name.isBlank()) "" else ", $name"}! 🎂")
                 }
+            },
+            "👶  Start baby birthday party…" to {
+                askText("Baby's name (you can leave it empty)", "") { name ->
+                    askText("Age in years (e.g. 1), or leave empty", "1") { age ->
+                        synchronized(Scene.lock) { Scene.birthdayParty(name, true, age.trim().toIntOrNull()) }
+                        toast("Happy birthday${if (name.isBlank()) "" else ", $name"}! 🧸")
+                    }
+                }
+            },
+            "🧸  Baby visual on this surface  ›" to {
+                menu("Baby visual", Effects.baby.map { i ->
+                    Effects.names[i] to {
+                        synchronized(Scene.lock) {
+                            Scene.selectedSurface()?.let { it.type = ContentType.EFFECT; it.effect = i }
+                            Scene.changed()
+                        }
+                    }
+                })
             },
             "⏱  Countdown + fireworks: 10 seconds" to { startCountdown(10) },
             "⏱  Countdown + fireworks: 5 seconds" to { startCountdown(5) },

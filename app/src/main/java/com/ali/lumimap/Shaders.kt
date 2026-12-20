@@ -55,6 +55,20 @@ vec3 hsv(float h, float s, float v) {
   vec3 k = clamp(abs(mod(h * 6.0 + vec3(0.0, 4.0, 2.0), 6.0) - 3.0) - 1.0, 0.0, 1.0);
   return v * mix(vec3(1.0), k, s);
 }
+vec3 pastel(vec2 uv) {
+  return mix(vec3(0.76, 0.87, 1.0), vec3(1.0, 0.87, 0.93), clamp(uv.y * 0.8 + 0.08 * sin(uv.x * 3.0), 0.0, 1.0));
+}
+// shaded soft 3D ball (ellipse radii r); rgb + coverage
+vec4 ball(vec2 uv, vec2 c, vec2 r, vec3 base) {
+  vec2 d = (uv - c) / r;
+  float rr = dot(d, d);
+  if (rr > 1.0) return vec4(0.0);
+  vec3 n = vec3(d, sqrt(1.0 - rr));
+  vec3 ld = normalize(vec3(-0.45, -0.6, 0.65));
+  float dif = max(dot(n, ld), 0.0);
+  float sp = pow(max(dot(reflect(-ld, n), vec3(0.0, 0.0, 1.0)), 0.0), 30.0);
+  return vec4(base * (0.5 + 0.6 * dif) + vec3(1.0) * sp * 0.35, smoothstep(1.0, 0.86, rr));
+}
 vec3 navy(vec2 uv) {
   float v = max(1.0 - length(uv - vec2(0.5, 0.45)) * 0.9, 0.0);
   return vec3(0.004, 0.012, 0.04) + vec3(0.01, 0.04, 0.12) * v;
@@ -370,6 +384,146 @@ void main() {
     float glitter = step(0.988, hash(floor(gg) + floor(t * 18.0) + uSeed)) * smoothstep(0.3, 0.0, length(fract(gg) - 0.5));
     acc += vec3(0.85, 0.92, 1.0) * glitter * 0.9 * endFade;
     col = acc;
+  } else if (uEffect == 24) {
+    // Teddy bears floating
+    vec3 acc = pastel(uv) * 0.95;
+    for (int i = 0; i < 7; i++) {
+      float fi = float(i);
+      float h = hash(vec2(fi, 3.7));
+      float dep = (fi + 1.0) / 7.0;
+      float r = 0.06 + 0.06 * dep;
+      vec2 c2 = vec2(fract(h + t * 0.015 * (dep + 0.3)) * 1.3 - 0.15, 0.15 + 0.7 * hash(vec2(fi, 9.2)) + 0.03 * sin(t * 1.2 + fi));
+      float k = hash(vec2(fi, 1.4));
+      vec3 fur = k < 0.5 ? vec3(0.8, 0.58, 0.38) : (k < 0.75 ? vec3(0.62, 0.76, 0.98) : vec3(0.98, 0.72, 0.8));
+      vec4 b;
+      b = ball(uv, c2 + vec2(-0.72, -0.72) * r, vec2(0.38 * r), fur * 0.9); acc = mix(acc, b.rgb, b.a);
+      b = ball(uv, c2 + vec2(0.72, -0.72) * r, vec2(0.38 * r), fur * 0.9); acc = mix(acc, b.rgb, b.a);
+      b = ball(uv, c2 + vec2(-0.72, -0.72) * r, vec2(0.2 * r), vec3(1.0, 0.85, 0.85)); acc = mix(acc, b.rgb, b.a);
+      b = ball(uv, c2 + vec2(0.72, -0.72) * r, vec2(0.2 * r), vec3(1.0, 0.85, 0.85)); acc = mix(acc, b.rgb, b.a);
+      b = ball(uv, c2, vec2(r), fur); acc = mix(acc, b.rgb, b.a);
+      b = ball(uv, c2 + vec2(0.0, 0.3) * r, vec2(0.45 * r, 0.35 * r), vec3(1.0, 0.93, 0.85)); acc = mix(acc, b.rgb, b.a);
+      b = ball(uv, c2 + vec2(0.0, 0.2) * r, vec2(0.13 * r, 0.1 * r), vec3(0.15, 0.1, 0.1)); acc = mix(acc, b.rgb, b.a);
+      float blink = step(0.06, fract(t * 0.23 + h));
+      b = ball(uv, c2 + vec2(-0.33, -0.12) * r, vec2(0.09 * r, 0.09 * r * blink + 0.01 * r), vec3(0.1)); acc = mix(acc, b.rgb, b.a);
+      b = ball(uv, c2 + vec2(0.33, -0.12) * r, vec2(0.09 * r, 0.09 * r * blink + 0.01 * r), vec3(0.1)); acc = mix(acc, b.rgb, b.a);
+      acc = mix(acc, vec3(1.0, 0.6, 0.65), smoothstep(0.12 * r, 0.0, length(uv - c2 - vec2(-0.55, 0.15) * r)) * 0.5);
+      acc = mix(acc, vec3(1.0, 0.6, 0.65), smoothstep(0.12 * r, 0.0, length(uv - c2 - vec2(0.55, 0.15) * r)) * 0.5);
+    }
+    col = acc;
+  } else if (uEffect == 25) {
+    // Iridescent bubbles
+    vec3 acc = mix(vec3(0.55, 0.74, 1.0), vec3(0.86, 0.92, 1.0), uv.y) * 0.9;
+    for (int i = 0; i < 14; i++) {
+      float fi = float(i);
+      float h = hash(vec2(fi, 6.1));
+      float dep = hash(vec2(fi, 2.9));
+      float r = 0.035 + 0.07 * dep;
+      vec2 c2 = vec2(fract(h * 7.3) + 0.04 * sin(t * 0.9 + fi * 1.7), 1.2 - fract(t * (0.04 + 0.06 * dep) + h) * 1.5);
+      vec2 d = (uv - c2) / r;
+      float rr = length(d);
+      if (rr < 1.0) {
+        float edge = smoothstep(0.7, 1.0, rr) * smoothstep(1.0, 0.96, rr);
+        vec3 film = hsv(fract(rr * 1.5 + d.x * 0.3 + t * 0.1 + h), 0.45, 1.0);
+        float hl = smoothstep(0.28, 0.0, length(d - vec2(-0.4, -0.45)));
+        float hl2 = smoothstep(0.15, 0.0, length(d - vec2(0.45, 0.5)));
+        acc = mix(acc, film, edge * 0.75) + film * 0.05 + vec3(1.0) * (hl * 0.8 + hl2 * 0.35);
+      }
+    }
+    col = acc;
+  } else if (uEffect == 26) {
+    // Moon and stars nursery sky
+    vec3 acc = mix(vec3(0.07, 0.09, 0.27), vec3(0.18, 0.22, 0.5), uv.y);
+    vec2 gp = uv * vec2(26.0, 16.0);
+    vec2 id = floor(gp);
+    float h = hash(id);
+    vec2 f = fract(gp) - 0.5 - (vec2(hash(id + 1.1), hash(id + 2.2)) - 0.5) * 0.5;
+    float star = smoothstep(0.08, 0.0, length(f)) + (smoothstep(0.025, 0.0, abs(f.x)) * smoothstep(0.28, 0.0, abs(f.y)) + smoothstep(0.025, 0.0, abs(f.y)) * smoothstep(0.28, 0.0, abs(f.x))) * 0.6;
+    acc += vec3(1.0, 0.95, 0.8) * star * step(0.62, h) * (0.4 + 0.6 * (0.5 + 0.5 * sin(t * 2.0 + h * 20.0)));
+    vec2 mc = vec2(0.72, 0.3 + 0.01 * sin(t * 0.7));
+    float m1 = length(uv - mc);
+    float m2 = length(uv - mc - vec2(0.05, -0.04));
+    acc += vec3(1.0, 0.93, 0.7) * 0.25 * smoothstep(0.38, 0.1, m1);
+    acc = mix(acc, vec3(1.0, 0.95, 0.78) * (0.85 + 0.15 * smoothstep(0.14, 0.0, m1)), smoothstep(0.14, 0.135, m1) * smoothstep(0.125, 0.13, m2));
+    float cl = fbm(vec2(uv.x * 3.0 - t * 0.05, uv.y * 6.0));
+    acc = mix(acc, vec3(0.72, 0.76, 0.95), smoothstep(0.55, 0.75, cl) * smoothstep(0.55, 0.95, uv.y) * 0.8);
+    col = acc;
+  } else if (uEffect == 27) {
+    // Fluffy clouds and a pastel rainbow
+    vec3 acc = mix(vec3(0.55, 0.78, 1.0), vec3(0.86, 0.93, 1.0), uv.y);
+    float rr = length((uv - vec2(0.5, 1.15)) * vec2(1.0, 1.2));
+    float band = (rr - 0.62) / 0.28;
+    if (band > 0.0 && band < 1.0) acc = mix(acc, hsv(band * 0.8, 0.38, 1.0), 0.8 * smoothstep(0.0, 0.08, band) * smoothstep(1.0, 0.92, band));
+    for (int L = 0; L < 3; L++) {
+      float fl = float(L);
+      float y0 = 0.2 + 0.25 * fl;
+      float c3 = fbm(vec2(uv.x * 4.0 - t * (0.03 + 0.02 * fl) + fl * 5.0, uv.y * 3.0));
+      float mask = smoothstep(0.5, 0.58, c3 + 0.35 - abs(uv.y - y0) * 3.0);
+      vec3 cloud = vec3(1.0) * (0.9 + 0.1 * c3) - vec3(0.08, 0.06, 0.0) * clamp((uv.y - y0) * 4.0, 0.0, 1.0);
+      acc = mix(acc, cloud, mask);
+    }
+    col = acc;
+  } else if (uEffect == 28) {
+    // Bouncing soft toy blocks
+    vec3 acc = pastel(uv);
+    acc = mix(acc, vec3(0.97, 0.94, 0.9), smoothstep(0.86, 0.87, uv.y));
+    for (int i = 0; i < 6; i++) {
+      float fi = float(i);
+      float h = hash(vec2(fi, 5.5));
+      float s2 = 0.08 + 0.03 * hash(vec2(fi, 8.1));
+      float x = 0.08 + 0.84 * fract(h * 5.1 + fi * 0.17);
+      float bounce = abs(sin(t * (1.1 + h) + fi));
+      acc *= 1.0 - 0.25 * smoothstep(1.0, 0.4, length((uv - vec2(x, 0.875)) / vec2(s2 * (1.0 - 0.4 * bounce) + 0.001, 0.018)));
+    }
+    for (int i = 0; i < 6; i++) {
+      float fi = float(i);
+      float h = hash(vec2(fi, 5.5));
+      float s2 = 0.08 + 0.03 * hash(vec2(fi, 8.1));
+      float x = 0.08 + 0.84 * fract(h * 5.1 + fi * 0.17);
+      float bounce = abs(sin(t * (1.1 + h) + fi));
+      vec2 p = (uv - vec2(x, 0.86 - s2 - bounce * 0.32)) / s2;
+      float a = sin(t * (1.1 + h) + fi) * 0.25;
+      p = mat2(cos(a), -sin(a), sin(a), cos(a)) * p;
+      vec2 qd = abs(p) - vec2(0.75);
+      float d = length(max(qd, 0.0)) + min(max(qd.x, qd.y), 0.0) - 0.25;
+      if (d < 0.0) {
+        float bev = smoothstep(0.0, -0.22, d);
+        float rim = (1.0 - bev) * dot(normalize(p + 0.0001), vec2(-0.7, -0.7));
+        vec3 base = hsv(fract(h * 3.7), 0.38, 1.0);
+        vec3 cc = base * (0.82 + 0.18 * bev) + vec3(1.0) * max(rim, 0.0) * 0.45 - vec3(0.22) * max(-rim, 0.0);
+        float emb = smoothstep(0.42, 0.38, length(p)) * smoothstep(0.26, 0.3, length(p));
+        cc = mix(cc, base * 0.72, emb);
+        acc = mix(acc, cc, smoothstep(0.0, -0.04, d));
+      }
+    }
+    col = acc;
+  } else if (uEffect == 29) {
+    // Rubber ducks bobbing on water
+    vec3 acc = mix(vec3(0.76, 0.88, 1.0), vec3(0.96, 0.97, 1.0), uv.y * 0.6);
+    float water = 0.62 + 0.015 * sin(uv.x * 14.0 + t * 2.0) + 0.01 * sin(uv.x * 31.0 - t * 3.0);
+    for (int i = 0; i < 4; i++) {
+      float fi = float(i);
+      float h = hash(vec2(fi, 4.4));
+      float s2 = 0.1 + 0.03 * hash(vec2(fi, 7.7));
+      float x = fract(h + t * 0.025 * (0.6 + h)) * 1.3 - 0.15;
+      float wl = 0.62 + 0.015 * sin(x * 14.0 + t * 2.0) + 0.01 * sin(x * 31.0 - t * 3.0);
+      vec2 c2 = vec2(x, wl - s2 * 0.3);
+      vec3 yel = vec3(1.0, 0.84, 0.2);
+      vec4 b;
+      b = ball(uv, c2, vec2(s2, 0.6 * s2), yel); acc = mix(acc, b.rgb, b.a);
+      b = ball(uv, c2 + vec2(-0.75, -0.25) * s2, vec2(0.3 * s2, 0.22 * s2), yel); acc = mix(acc, b.rgb, b.a);
+      vec2 hc = c2 + vec2(0.45, -0.7) * s2;
+      b = ball(uv, hc, vec2(0.42 * s2), yel); acc = mix(acc, b.rgb, b.a);
+      b = ball(uv, hc + vec2(0.42, 0.06) * s2, vec2(0.24 * s2, 0.1 * s2), vec3(1.0, 0.5, 0.15)); acc = mix(acc, b.rgb, b.a);
+      b = ball(uv, hc + vec2(0.13, -0.1) * s2, vec2(0.07 * s2), vec3(0.08)); acc = mix(acc, b.rgb, b.a);
+      b = ball(uv, c2 + vec2(-0.05, -0.1) * s2, vec2(0.42 * s2, 0.25 * s2), yel * 0.92); acc = mix(acc, b.rgb, b.a * 0.8);
+    }
+    if (uv.y > water) {
+      vec3 wc = mix(vec3(0.42, 0.7, 0.98), vec3(0.22, 0.46, 0.86), clamp((uv.y - water) * 2.2, 0.0, 1.0));
+      wc += vec3(1.0) * 0.25 * smoothstep(0.012, 0.0, abs(uv.y - water - 0.008));
+      wc += vec3(0.9, 0.95, 1.0) * 0.12 * smoothstep(0.6, 1.0, sin(uv.x * 40.0 + uv.y * 90.0 - t * 2.0));
+      acc = wc;
+    }
+    col = acc;
   }
   gl_FragColor = vec4(col, uOpacity);
 }
@@ -399,6 +553,7 @@ uniform float uZoom;
 uniform float uFade;
 void main() {
   vec2 uv = (vTex.xy / vTex.z - 0.5) * uZoom + 0.5;
+  if (uEffect == 2) uv.y += 0.012 * sin(uv.x * 9.0 + uTime * 2.5);
   float a = texture2D(uTex, uv).a;
   float g = 0.0;
   for (int i = 0; i < 8; i++) {
@@ -406,7 +561,26 @@ void main() {
     g += texture2D(uTex, uv + vec2(cos(an) * 0.008, sin(an) * 0.02)).a;
   }
   g /= 8.0;
-  if (uEffect == 1) {
+  if (uEffect == 2) {
+    float o1 = 0.0;
+    float o2 = 0.0;
+    float sh = 0.0;
+    for (int i = 0; i < 16; i++) {
+      float an = float(i) * 0.3927;
+      vec2 dir = vec2(cos(an), sin(an) * 2.6);
+      o1 += texture2D(uTex, uv + dir * 0.005).a;
+      o2 += texture2D(uTex, uv + dir * 0.011).a;
+      sh += texture2D(uTex, uv - vec2(0.006, 0.02) + dir * 0.012).a;
+    }
+    o1 /= 16.0; o2 /= 16.0; sh /= 16.0;
+    float outl = smoothstep(0.05, 0.3, o1 * 0.65 + o2 * 0.35);
+    vec3 face = mix(vec3(0.3, 0.55, 1.0), vec3(1.0, 0.42, 0.68), smoothstep(0.15, 0.85, uv.y + 0.12 * sin(uv.x * 6.0 + uTime)));
+    face += vec3(1.0) * 0.18 * smoothstep(0.02, 0.0, abs(fract(uv.x * 0.7 - uTime * 0.15) - 0.5) - 0.02);
+    vec3 col = mix(vec3(1.0), face, a);
+    float body = max(a, outl);
+    vec3 outc = mix(vec3(0.25, 0.28, 0.55), col, body);
+    gl_FragColor = vec4(outc, max(body, smoothstep(0.0, 0.5, sh) * 0.55) * uOpacity * uFade);
+  } else if (uEffect == 1) {
     float ext = 0.0;
     for (int i = 1; i < 10; i++) {
       float fi = float(i);

@@ -20,6 +20,8 @@ remote page on any phone that is on the same Wi-Fi.
   plus **3D blue chrome text** ("Happy Birthday, Ali!") and a one-click **Birthday party** that
   sets up the whole show, and a **countdown + fireworks finale** (3D numbers count down with beeps, then 15 s
   of fireworks). Open both from Menu → Birthday party or the Birthday section on the phone page.
+- **👶 Baby pack**: Teddy bears, Bubbles, Moon & stars, Clouds & rainbow, Toy blocks and Rubber ducks in soft
+  pastels, a **Pastel baby** text style and a one-click **Baby birthday party** ("Happy 1st Birthday, Adam!").
 - **Your own videos and images**: upload them from your phone. Videos loop.
 - **Per-surface color, speed and brightness**, plus hide, duplicate and delete.
 - **Auto show** changes the visuals on its own. You also get **Blackout** and an

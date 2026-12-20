@@ -12,14 +12,17 @@ object Effects {
         "Waves", "Fire", "Checker flip", "Alignment grid", "Strobe", "Sparkle",
         "Radial burst", "Fill up", "Digital rain", "Color cycle",
         "🎉 Confetti", "🎈 Balloons", "🎆 Fireworks", "🕯 Candles", "💡 Party lights", "🎁 Gift wrap",
-        "⏱ Countdown pulse", "🎆 Grand finale"
+        "⏱ Countdown pulse", "🎆 Grand finale",
+        "🧸 Teddy bears", "🫧 Bubbles", "🌙 Moon & stars", "☁ Clouds & rainbow", "🧱 Toy blocks", "🦆 Rubber ducks"
     )
     const val GRID = 9
     /** Effects used by Auto show (no grid, strobe or plain color). */
     val auto = intArrayOf(1, 2, 3, 4, 5, 6, 7, 8, 11, 12, 13, 14, 15)
     /** Birthday pack, used by Auto show in party mode. */
     val birthday = intArrayOf(16, 17, 18, 19, 20, 21)
-    val TEXT_STYLES = listOf("Your color (glow)", "3D blue chrome")
+    /** Baby pack. */
+    val baby = intArrayOf(24, 25, 26, 27, 28, 29)
+    val TEXT_STYLES = listOf("Your color (glow)", "3D blue chrome", "Pastel baby")
 }
 
 val CORNER_NAMES = listOf("Top-left", "Top-right", "Bottom-right", "Bottom-left", "Whole surface")
@@ -109,6 +112,7 @@ object Scene {
     var videoSound = false
     var party = false       // Auto show uses the birthday pack
     var partyMessage = "Happy Birthday!"
+    var babyTheme = false   // party uses the baby pack
     /** Countdown show: elapsedRealtime at start (0 = off), length in seconds. */
     var countdownStart = 0L
     var countdownFrom = 10
@@ -173,16 +177,25 @@ object Scene {
         put("sound", videoSound)
         put("party", party)
         put("partyMessage", partyMessage)
+        put("babyTheme", babyTheme)
     }
 
-    fun autoList(): IntArray = if (party) Effects.birthday else Effects.auto
+    fun autoList(): IntArray = if (!party) Effects.auto else if (babyTheme) Effects.baby else Effects.birthday
+
+    /** Text style used by the countdown numbers and party sign. */
+    fun partyTextStyle(): Int = if (babyTheme) 2 else 1
+
+    private fun ordinal(n: Int): String {
+        val suffix = if (n % 100 in 11..13) "th" else when (n % 10) { 1 -> "st"; 2 -> "nd"; 3 -> "rd"; else -> "th" }
+        return "$n$suffix"
+    }
 
     /** Puts text on a surface (style 0 = color, 1 = rainbow). */
     fun setText(s: Surface, text: String, style: Int = 1) {
         if (text.isBlank()) return
         s.text = text.take(120)
         s.type = ContentType.TEXT
-        s.effect = style.coerceIn(0, 1)
+        s.effect = style.coerceIn(0, 2)
         changed()
     }
 
@@ -190,19 +203,23 @@ object Scene {
      * One-click birthday show. Keeps every existing surface and its corners, gives them
      * birthday visuals, and adds a "Happy Birthday" text surface in the middle.
      */
-    fun birthdayParty(name: String?) {
+    fun birthdayParty(name: String?, baby: Boolean = false, age: Int? = null) {
         val who = name?.trim()?.take(40).orEmpty()
-        val message = if (who.isEmpty()) "Happy Birthday!" else "Happy Birthday\n$who!"
+        val happy = if (age != null && age in 1..120) "Happy ${ordinal(age)} Birthday" else "Happy Birthday"
+        val message = if (who.isEmpty()) "$happy!" else "$happy\n$who!"
         partyMessage = message
+        babyTheme = baby
         val visualSurfaces = surfaces.filter { it.type != ContentType.TEXT }
         if (visualSurfaces.isEmpty()) {
             val bg = add()
             floatArrayOf(0f, 0f, 1f, 0f, 1f, 1f, 0f, 1f).copyInto(bg.pts)
         }
-        val palette = intArrayOf(0x1E6BFF, 0x00B4FF, 0x6FA8FF, 0x0A3D9C, 0x8FD3FF, 0x2F5BFF)
+        val palette = if (baby) intArrayOf(0x9EC9FF, 0xFFB3D1, 0xFFE38A, 0xB8F0D8, 0xD6C2FF, 0xFFCBA4)
+                      else intArrayOf(0x1E6BFF, 0x00B4FF, 0x6FA8FF, 0x0A3D9C, 0x8FD3FF, 0x2F5BFF)
+        val pack = if (baby) Effects.baby else Effects.birthday
         surfaces.filter { it.type != ContentType.TEXT }.forEachIndexed { i, s ->
             s.type = ContentType.EFFECT
-            s.effect = Effects.birthday[i % Effects.birthday.size]
+            s.effect = pack[i % pack.size]
             s.color = palette[i % palette.size]
             s.visible = true
         }
@@ -211,7 +228,7 @@ object Scene {
             floatArrayOf(0.18f, 0.32f, 0.82f, 0.32f, 0.82f, 0.68f, 0.18f, 0.68f).copyInto(it.pts)
             surfaces.add(it)
         }
-        setText(t, message, 1)
+        setText(t, message, if (baby) 2 else 1)
         t.visible = true
         selected = surfaces.indexOf(t)
         party = true
@@ -235,6 +252,7 @@ object Scene {
         videoSound = o.optBoolean("sound", false)
         party = o.optBoolean("party", false)
         partyMessage = o.optString("partyMessage", "Happy Birthday!")
+        babyTheme = o.optBoolean("babyTheme", false)
         changed()
     }
 }
