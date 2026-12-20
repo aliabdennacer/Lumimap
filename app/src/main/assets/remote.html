@@ -97,6 +97,11 @@
       <input id="bdName" class="inp" placeholder="Whose birthday? e.g. Ali" maxlength="40">
       <button class="party" onclick="startParty()">🎉 Start party</button>
     </div>
+    <div class="row" style="margin-top:10px">
+      <button class="party" onclick="api('countdown',{n:10})">⏱ Countdown + fireworks</button>
+      <button onclick="api('countdown',{n:5})">5 s</button>
+      <button onclick="api('countdown',{n:30})">30 s</button>
+    </div>
     <div class="hint" style="margin-top:8px">Fills your surfaces with confetti, balloons, fireworks, candles and party lights, adds a "Happy Birthday" sign and starts a birthday auto show. Your corners stay where they are.</div>
   </section>
 
@@ -156,6 +161,7 @@ function setStatus(t, ok) { const s = $('status'); s.textContent = t; s.classNam
 function apply(st) {
   if (!st || drag) return;
   S = st;
+  S._rcvd = performance.now();
   if (!S.surfaces.find(x => x.id === sel)) sel = S.selected;
   render();
 }
@@ -386,7 +392,8 @@ const GL = { ok: false };
     if (!gl.getProgramParameter(p, gl.LINK_STATUS)) return null;
     const u = n => gl.getUniformLocation(p, n);
     return { p, aPos: gl.getAttribLocation(p, 'aPos'), aTex: gl.getAttribLocation(p, 'aTex'),
-      uTime: u('uTime'), uColor: u('uColor'), uOpacity: u('uOpacity'), uEffect: u('uEffect'), uTex: u('uTex') };
+      uTime: u('uTime'), uColor: u('uColor'), uOpacity: u('uOpacity'), uEffect: u('uEffect'), uTex: u('uTex'),
+      uCount: u('uCount'), uSeed: u('uSeed'), uZoom: u('uZoom'), uFade: u('uFade') };
   }
   function qWeights(p) {
     const [x0, y0, x1, y1, x2, y2, x3, y3] = p, ax = x2 - x0, ay = y2 - y0, bx = x3 - x1, by = y3 - y1, den = ax * by - ay * bx;
@@ -421,6 +428,30 @@ const GL = { ok: false };
     m.used = true;
     return m.ready ? m.tex : null;
   }
+  const cdCache = {};
+  function cdTex(text, pts) {
+    const asp = aspOf(pts), key = text + '|' + asp;
+    if (!cdCache[key]) { cdCache[key] = newTex(); upload(cdCache[key], textCanvas(text, asp)); }
+    return cdCache[key];
+  }
+  function aspOf(p) {
+    const W = gcv.width, H = gcv.height;
+    const w = (Math.hypot(p[2] - p[0], p[3] - p[1]) + Math.hypot(p[4] - p[6], p[5] - p[7])) / 2 * W;
+    const h = (Math.hypot(p[6] - p[0], p[7] - p[1]) + Math.hypot(p[4] - p[2], p[5] - p[3])) / 2 * H;
+    return Math.max(1, Math.min(40, Math.floor((h < 1 ? 4 : w / h) * 4))) / 4;
+  }
+  function textCanvas(text, asp) {
+    const c = document.createElement('canvas'), ch = 256, cw = Math.max(128, Math.min(1024, Math.round(ch * asp)));
+    c.width = cw; c.height = ch;
+    const x = c.getContext('2d'), lines = text.split('\n').map(l => l.trim()).filter(Boolean);
+    if (!lines.length) lines.push(' ');
+    x.font = 'bold 100px system-ui, sans-serif';
+    const widest = Math.max(1, ...lines.map(l => x.measureText(l).width));
+    const size = Math.min(100 * cw * 0.9 / widest, ch * 0.86 / (lines.length * 1.18)), lh = size * 1.18;
+    x.font = `bold ${size}px system-ui, sans-serif`; x.fillStyle = '#fff'; x.textAlign = 'center'; x.textBaseline = 'middle';
+    lines.forEach((l, i) => x.fillText(l, cw / 2, ch / 2 + (i - (lines.length - 1) / 2) * lh));
+    return c;
+  }
   function textTex(s) {
     const p = s.pts, W = gcv.width, H = gcv.height;
     const w = (Math.hypot(p[2] - p[0], p[3] - p[1]) + Math.hypot(p[4] - p[6], p[5] - p[7])) / 2 * W;
@@ -453,9 +484,40 @@ const GL = { ok: false };
     if (!S) return;
     for (const k in media) media[k].used = false;
     gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+    const N = S.countdownFrom || 10;
+    const cdT = S.countdown >= 0 ? S.countdown + (now - S._rcvd) / 1000 : -1;
+    const cdOn = cdT >= 0 && cdT < N + 15;
+    const ease = x => { x = Math.min(1, Math.max(0, x)); return 1 - (1 - x) ** 3; };
+    const quad = p => {
+      const q = qWeights(p), d = [];
+      for (let i = 0; i < 4; i++) d.push(p[i * 2] * 2 - 1, 1 - p[i * 2 + 1] * 2, UV[i * 2] * q[i], UV[i * 2 + 1] * q[i], q[i]);
+      gl.bindBuffer(gl.ARRAY_BUFFER, buf); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(d), gl.DYNAMIC_DRAW);
+    };
+    const attrs = pr => {
+      gl.enableVertexAttribArray(pr.aPos); gl.vertexAttribPointer(pr.aPos, 2, gl.FLOAT, false, 20, 0);
+      gl.enableVertexAttribArray(pr.aTex); gl.vertexAttribPointer(pr.aTex, 3, gl.FLOAT, false, 20, 8);
+    };
+    const cdDraw = (pts, isTextSurf, text, opacity, ph, sid) => {
+      quad(pts);
+      if (isTextSurf && txp) {
+        let str, zoom, fade = 1;
+        if (cdT < N) { const sec = Math.floor(cdT), f = cdT - sec; str = String(N - sec); zoom = 0.4 + 0.6 * ease(f / 0.35); if (f > 0.85) fade = (1 - f) / 0.15; }
+        else { str = text; zoom = 0.35 + 0.65 * ease((cdT - N) / 0.7); }
+        gl.useProgram(txp.p); attrs(txp);
+        gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, cdTex(str, pts)); gl.uniform1i(txp.uTex, 0);
+        gl.uniform1i(txp.uEffect, 1); gl.uniform1f(txp.uTime, ph); gl.uniform1f(txp.uZoom, zoom); gl.uniform1f(txp.uFade, fade);
+        gl.uniform3fv(txp.uColor, [0.3, 0.6, 1]); gl.uniform1f(txp.uOpacity, opacity);
+      } else {
+        gl.useProgram(fx.p); attrs(fx);
+        gl.uniform1i(fx.uEffect, cdT < N ? 22 : 23); gl.uniform1f(fx.uTime, cdT < N ? cdT : cdT - N); gl.uniform1f(fx.uCount, N); gl.uniform1f(fx.uSeed, (sid || 0) % 50);
+        gl.uniform3fv(fx.uColor, [0.3, 0.6, 1]); gl.uniform1f(fx.uOpacity, opacity);
+      }
+      gl.drawArrays(gl.TRIANGLE_FAN, 0, 4);
+    };
     S.surfaces.forEach((s, idx) => {
       phase[s.id] = ((phase[s.id] || 0) + dt * s.speed) % 36000;
       if (S.blackout || !s.visible) return;
+      if (cdOn) { cdDraw(s.pts, s.type === 'TEXT', s.text || S.partyMessage || 'Happy Birthday!', s.opacity, phase[s.id], s.id); return; }
       const p = s.pts, q = qWeights(p), d = [];
       for (let i = 0; i < 4; i++) d.push(p[i * 2] * 2 - 1, 1 - p[i * 2 + 1] * 2, UV[i * 2] * q[i], UV[i * 2 + 1] * q[i], q[i]);
       const isText = !S.grid && s.type === 'TEXT' && s.text && txp;
@@ -468,6 +530,7 @@ const GL = { ok: false };
       if (isText) {
         gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, tex); gl.uniform1i(pr.uTex, 0);
         gl.uniform1i(pr.uEffect, s.effect === 0 ? 0 : 1); gl.uniform1f(pr.uTime, phase[s.id]); gl.uniform3fv(pr.uColor, rgb(s.color));
+        gl.uniform1f(pr.uZoom, 1); gl.uniform1f(pr.uFade, 1);
       } else if (tex) {
         gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, tex); gl.uniform1i(pr.uTex, 0);
       } else {
@@ -479,6 +542,8 @@ const GL = { ok: false };
       gl.uniform1f(pr.uOpacity, s.opacity);
       gl.drawArrays(gl.TRIANGLE_FAN, 0, 4);
     });
+    if (cdOn && !S.blackout && !S.surfaces.some(s => s.visible && s.type === 'TEXT'))
+      cdDraw([0.12, 0.25, 0.88, 0.25, 0.88, 0.75, 0.12, 0.75], true, S.partyMessage || 'Happy Birthday!', 1, clock);
     for (const k in media) { const m = media[k]; if (m.type === 'VIDEO') { if (m.used && m.el.paused) m.el.play().catch(() => {}); else if (!m.used && !m.el.paused) m.el.pause(); } }
   }
 

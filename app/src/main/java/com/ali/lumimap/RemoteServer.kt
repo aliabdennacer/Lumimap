@@ -104,6 +104,7 @@ class RemoteServer(private val act: MainActivity) {
         when (cmd) {
             "save" -> { q["slot"]?.toIntOrNull()?.let { act.saveSlot(it) }; return }
             "load" -> { q["slot"]?.toIntOrNull()?.let { act.loadSlot(it) }; return }
+            "countdown" -> { act.startCountdown(q["n"]?.toIntOrNull() ?: 10); return }
         }
         synchronized(Scene.lock) {
             val s = q["s"]?.toIntOrNull()?.let { Scene.byId(it) } ?: Scene.selectedSurface()
@@ -165,6 +166,9 @@ class RemoteServer(private val act: MainActivity) {
             put("grid", Scene.gridAll)
             put("effects", JSONArray(Effects.names))
             put("birthdayEffects", JSONArray(Effects.birthday.toList()))
+            val cs = Scene.countdownStart
+            put("countdown", if (cs == 0L) -1.0 else (android.os.SystemClock.elapsedRealtime() - cs) / 1000.0)
+            put("countdownFrom", Scene.countdownFrom)
             put("media", JSONArray(Media.files()))
             put("slots", JSONArray(act.slotInfo()))
         }

@@ -7,11 +7,14 @@ import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Color
+import android.media.AudioManager
+import android.media.ToneGenerator
 import android.net.Uri
 import android.opengl.GLSurfaceView
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.provider.OpenableColumns
 import android.view.Gravity
 import android.view.KeyEvent
@@ -46,6 +49,8 @@ class MainActivity : Activity() {
     private var savedRevision = -1L
     private var hintUntil = 0L
     private var okLongPressed = false
+    private var tone: ToneGenerator? = null
+    private val beepToken = Any()
 
     companion object {
         private const val REQ_IMAGE = 11
@@ -125,6 +130,7 @@ class MainActivity : Activity() {
 
     override fun onDestroy() {
         handler.removeCallbacksAndMessages(null)
+        try { tone?.release() } catch (_: Exception) {}
         server.stop()
         super.onDestroy()
     }
@@ -333,6 +339,7 @@ class MainActivity : Activity() {
             items.add("＋  Add surface" to { synchronized(Scene.lock) { Scene.add() }; setEditing(true); Unit })
             if (Scene.surfaces.size > 1) items.add("⇄  Select next surface" to { stepSurface(1) })
             items.add("🎂  Birthday party  ›" to { showBirthdayMenu() })
+            items.add("⏱  Countdown + fireworks (10 s)" to { startCountdown(10) })
             items.add("✦  Auto show: ${onOff(Scene.autoShow)}${if (Scene.party) " (birthday)" else ""}" to {
                 synchronized(Scene.lock) { Scene.autoShow = !Scene.autoShow; Scene.changed() }
             })
@@ -402,6 +409,9 @@ class MainActivity : Activity() {
                     toast("Happy birthday${if (name.isBlank()) "" else ", $name"}! 🎂")
                 }
             },
+            "⏱  Countdown + fireworks: 10 seconds" to { startCountdown(10) },
+            "⏱  Countdown + fireworks: 5 seconds" to { startCountdown(5) },
+            "⏱  Countdown + fireworks: 30 seconds" to { startCountdown(30) },
             "✦  Birthday-only auto show: ${onOff(party)}" to {
                 synchronized(Scene.lock) { Scene.party = !Scene.party; if (Scene.party) Scene.autoShow = true; Scene.changed() }
             },
@@ -416,6 +426,39 @@ class MainActivity : Activity() {
                 })
             }
         ))
+    }
+
+    /**
+     * Big 3D numbers count down on the birthday sign (or full screen), every surface pulses,
+     * then a 15-second fireworks finale. Beeps each second.
+     */
+    fun startCountdown(seconds: Int) {
+        val n = seconds.coerceIn(3, 60)
+        synchronized(Scene.lock) {
+            Scene.countdownFrom = n
+            Scene.countdownStart = SystemClock.elapsedRealtime()
+            Scene.blackout = false
+            Scene.gridAll = false
+            Scene.editing = false
+            Scene.changed()
+        }
+        runOnUiThread { scheduleBeeps(n) }
+    }
+
+    private fun scheduleBeeps(n: Int) {
+        handler.removeCallbacksAndMessages(beepToken)
+        val tg = tone ?: try { ToneGenerator(AudioManager.STREAM_MUSIC, 85).also { tone = it } } catch (e: Exception) { null }
+        if (tg == null) return
+        val t0 = SystemClock.uptimeMillis()
+        for (i in 0 until n) {
+            val last3 = n - i <= 3
+            handler.postAtTime({
+                try { tg.startTone(if (last3) ToneGenerator.TONE_PROP_BEEP2 else ToneGenerator.TONE_PROP_BEEP, if (last3) 250 else 120) } catch (_: Exception) {}
+            }, beepToken, t0 + i * 1000L)
+        }
+        handler.postAtTime({
+            try { tg.startTone(ToneGenerator.TONE_CDMA_ALERT_INCALL_LITE, 900) } catch (_: Exception) {}
+        }, beepToken, t0 + n * 1000L)
     }
 
     /** Text input that works with the TV on-screen keyboard. */

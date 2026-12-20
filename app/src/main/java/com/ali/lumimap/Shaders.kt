@@ -27,6 +27,8 @@ uniform float uTime;
 uniform vec3 uColor;
 uniform float uOpacity;
 uniform int uEffect;
+uniform float uCount;
+uniform float uSeed;
 
 float hash(vec2 p) {
   p = fract(p * vec2(123.34, 456.21));
@@ -302,6 +304,72 @@ void main() {
     }
     c2 += vec3(0.6, 0.8, 1.0) * smoothstep(0.06, 0.0, abs((uv.x - uv.y * 0.5) - (fract(t * 0.15) * 2.0 - 0.5))) * 0.35;
     col = c2;
+  } else if (uEffect == 22) {
+    // Countdown pulse: one shockwave per second, building up toward zero
+    float k = clamp(t / max(uCount, 1.0), 0.0, 1.0);
+    float f = fract(t);
+    vec2 p = uv - 0.5;
+    float r = length(p * vec2(1.0, 0.8));
+    vec3 acc = navy(uv);
+    float wave = f * 0.9;
+    float ring = smoothstep(0.03, 0.0, abs(r - wave)) * (1.0 - f);
+    float ring2 = smoothstep(0.09, 0.0, abs(r - wave)) * (1.0 - f) * 0.4;
+    float flash = exp(-f * 6.0) * smoothstep(0.5, 0.0, r);
+    vec3 blue = mix(vec3(0.1, 0.35, 1.0), vec3(0.75, 0.9, 1.0), k);
+    acc += blue * (ring * 1.4 + ring2 + flash * (0.3 + 0.7 * k));
+    float a = atan(p.y, p.x) / 6.2831 + 0.5;
+    float seg = step(fract(a * 60.0), 0.6);
+    float edgeR = smoothstep(0.47, 0.45, r) * smoothstep(0.42, 0.44, r);
+    acc += vec3(0.3, 0.6, 1.0) * edgeR * seg * (0.12 + 0.88 * step(a, 1.0 - k));
+    vec2 gp = uv * vec2(40.0, 24.0);
+    float h = hash(floor(gp) + uSeed);
+    float dotS = smoothstep(0.14, 0.0, length(fract(gp) - 0.5));
+    acc += vec3(0.6, 0.8, 1.0) * dotS * pow(0.5 + 0.5 * sin(t * 6.0 + h * 6.28), 12.0) * step(1.0 - 0.25 * k, h);
+    col = acc;
+  } else if (uEffect == 23) {
+    // Grand finale: opening mega burst, then a sky full of blue, white and gold fireworks
+    vec3 acc = navy(uv) * 0.6;
+    float endFade = smoothstep(15.0, 11.0, t);
+    {
+      vec2 d = uv - vec2(0.5, 0.42);
+      d.y -= t * t * 0.01;
+      float r = length(d);
+      float a = atan(d.y, d.x);
+      float rad = max(t * 0.45 * (1.0 - 0.18 * t), 0.001);
+      float rays = pow(0.5 + 0.5 * cos(a * 28.0), 30.0);
+      float fade = max(0.0, 1.0 - t / 3.0);
+      acc += vec3(0.7, 0.88, 1.0) * (smoothstep(0.03, 0.0, abs(r - rad)) * (0.5 + rays * 3.0) + smoothstep(rad, rad * 0.3, r) * step(r, rad) * rays) * fade;
+      acc += vec3(0.85, 0.92, 1.0) * exp(-t * 4.0) * smoothstep(0.6, 0.0, r) * 1.5;
+    }
+    for (int i = 0; i < 9; i++) {
+      float fi = float(i);
+      float period = 1.3 + fi * 0.17;
+      float tt = t + fi * 0.37;
+      float cyc = floor(tt / period);
+      float lt = fract(tt / period) * period;
+      vec2 seed = vec2(fi + 20.0 + uSeed * 7.31, cyc);
+      float dep = 0.55 + 0.45 * hash(seed + 5.1);
+      vec2 c0 = vec2(0.1 + 0.8 * hash(seed), 0.1 + 0.5 * hash(seed + 1.3));
+      float k = hash(seed + 2.7);
+      vec3 fc = k < 0.35 ? vec3(0.2, 0.5, 1.0) : (k < 0.65 ? vec3(0.5, 0.85, 1.0) : (k < 0.85 ? vec3(0.9, 0.95, 1.0) : vec3(1.0, 0.8, 0.4)));
+      vec2 d = uv - c0;
+      d.y -= lt * lt * 0.02;
+      float r = length(d);
+      float a = atan(d.y, d.x);
+      float rad = max(lt * 0.32 * dep * (1.0 - 0.3 * lt), 0.001);
+      float rays = pow(0.5 + 0.5 * cos(a * 22.0 + hash(seed) * 6.28), 24.0);
+      float ring = smoothstep(0.025, 0.0, abs(r - rad)) + 0.4 * smoothstep(0.1, 0.0, abs(r - rad)) * step(r, rad);
+      float trail = smoothstep(rad, rad * 0.4, r) * step(r, rad) * rays * 0.6;
+      float fade = pow(max(0.0, 1.0 - lt / period * 1.05), 1.5);
+      float tw = 0.55 + 0.45 * hash(floor(uv * 90.0) + floor(t * 14.0));
+      float started = step(0.5 + fi * 0.18, t);
+      acc += fc * (ring * (0.4 + rays * 3.0) + trail) * fade * tw * dep * started * endFade;
+      acc += fc * smoothstep(0.1, 0.0, r) * smoothstep(0.3, 0.0, lt) * 0.7 * started * endFade;
+    }
+    vec2 gg = uv * vec2(90.0, 52.0);
+    float glitter = step(0.988, hash(floor(gg) + floor(t * 18.0) + uSeed)) * smoothstep(0.3, 0.0, length(fract(gg) - 0.5));
+    acc += vec3(0.85, 0.92, 1.0) * glitter * 0.9 * endFade;
+    col = acc;
   }
   gl_FragColor = vec4(col, uOpacity);
 }
@@ -327,8 +395,10 @@ uniform float uTime;
 uniform vec3 uColor;
 uniform float uOpacity;
 uniform int uEffect;
+uniform float uZoom;
+uniform float uFade;
 void main() {
-  vec2 uv = vTex.xy / vTex.z;
+  vec2 uv = (vTex.xy / vTex.z - 0.5) * uZoom + 0.5;
   float a = texture2D(uTex, uv).a;
   float g = 0.0;
   for (int i = 0; i < 8; i++) {
@@ -355,11 +425,11 @@ void main() {
     vec3 col = mix(side, face, a);
     float glow = g * (0.5 + 0.2 * sin(uTime * 2.0));
     vec3 outc = mix(vec3(0.15, 0.45, 1.0), col, body);
-    gl_FragColor = vec4(outc, max(body, glow) * uOpacity);
+    gl_FragColor = vec4(outc, max(body, glow) * uOpacity * uFade);
   } else {
     vec3 col = uColor * (0.8 + 0.2 * sin(uTime * 3.0));
     float glow = g * (0.55 + 0.25 * sin(uTime * 2.0));
-    gl_FragColor = vec4(col * (a + (1.0 - a) * 0.8), max(a, glow) * uOpacity);
+    gl_FragColor = vec4(col * (a + (1.0 - a) * 0.8), max(a, glow) * uOpacity * uFade);
   }
 }
 """

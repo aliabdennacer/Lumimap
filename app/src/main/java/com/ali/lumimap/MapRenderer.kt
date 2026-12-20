@@ -12,6 +12,7 @@ import android.opengl.GLES20
 import android.opengl.GLSurfaceView
 import android.opengl.GLUtils
 import android.opengl.Matrix
+import android.os.SystemClock
 import android.util.Log
 import android.view.Surface as AndroidSurface
 import java.io.File
@@ -37,6 +38,10 @@ class MapRenderer : GLSurfaceView.Renderer {
         val uTex = GLES20.glGetUniformLocation(id, "uTex")
         val uSt = GLES20.glGetUniformLocation(id, "uSt")
         val uCol = GLES20.glGetUniformLocation(id, "uCol")
+        val uCount = GLES20.glGetUniformLocation(id, "uCount")
+        val uSeed = GLES20.glGetUniformLocation(id, "uSeed")
+        val uZoom = GLES20.glGetUniformLocation(id, "uZoom")
+        val uFade = GLES20.glGetUniformLocation(id, "uFade")
     }
 
     private class ImageSlot(val name: String, val tex: Int)
@@ -118,6 +123,13 @@ class MapRenderer : GLSurfaceView.Renderer {
     private val images = HashMap<Int, ImageSlot>()
     private val videos = HashMap<Int, VideoSlot>()
     private val texts = HashMap<Int, TextSlot>()
+    private val countTex = HashMap<String, Int>()   // countdown digits and message
+    private val overlaySurface = Surface(-1).apply {
+        floatArrayOf(0.12f, 0.25f, 0.88f, 0.25f, 0.88f, 0.75f, 0.12f, 0.75f).copyInto(pts)
+        type = ContentType.TEXT
+        effect = 1
+    }
+    private class Countdown(val t: Float, val n: Int)
 
     override fun onSurfaceCreated(gl: GL10?, config: EGLConfig?) {
         // A fresh GL context: old textures are gone.
@@ -125,6 +137,7 @@ class MapRenderer : GLSurfaceView.Renderer {
         videos.clear()
         images.clear()
         texts.clear()
+        countTex.clear()
         effectProg = Prog(buildProgram(Shaders.QUAD_VS, Shaders.EFFECT_FS))
         imageProg = Prog(buildProgram(Shaders.QUAD_VS, Shaders.IMAGE_FS))
         videoProg = Prog(buildProgram(Shaders.QUAD_VS, Shaders.VIDEO_FS))
@@ -155,11 +168,18 @@ class MapRenderer : GLSurfaceView.Renderer {
             syncMedia()
             GLES20.glEnable(GLES20.GL_BLEND)
             GLES20.glBlendFunc(GLES20.GL_SRC_ALPHA, GLES20.GL_ONE_MINUS_SRC_ALPHA)
+            val cd = countdownState()
             for ((idx, s) in Scene.surfaces.withIndex()) {
                 s.phase += dt * s.speed
                 if (s.phase > 36000f) s.phase -= 36000f
                 if (Scene.blackout || !s.visible) continue
+                if (cd != null && drawCountdown(s, cd)) continue
                 drawSurface(s, idx)
+            }
+            if (cd != null && !Scene.blackout && Scene.surfaces.none { it.visible && it.type == ContentType.TEXT }) {
+                overlaySurface.text = Scene.partyMessage
+                overlaySurface.phase += dt
+                drawCountdown(overlaySurface, cd)
             }
             if (Scene.editing) drawOverlay()
             GLES20.glDisable(GLES20.GL_BLEND)
@@ -284,7 +304,78 @@ class MapRenderer : GLSurfaceView.Renderer {
 
     // ---------- drawing ----------
 
-    private fun drawSurface(s: Surface, index: Int) {
+    // ---------- countdown show ----------
+
+    private fun countdownState(): Countdown? {
+        val start = Scene.countdownStart
+        if (start == 0L) {
+            if (countTex.isNotEmpty()) { countTex.values.forEach { deleteTex(it) }; countTex.clear() }
+            return null
+        }
+        val t = (SystemClock.elapsedRealtime() - start) / 1000f
+        if (t > Scene.countdownFrom + Scene.FINALE_SECONDS) {
+            Scene.countdownStart = 0L
+            Scene.changed()
+            return null
+        }
+        return Countdown(t.coerceAtLeast(0f), Scene.countdownFrom)
+    }
+
+    private fun cachedText(text: String, s: Surface): Int {
+        val bucket = aspectBucket(s)
+        val key = "$text|$bucket"
+        return countTex.getOrPut(key) { makeTextTexture(text, bucket / 4f) }
+    }
+
+    private fun easeOut(x: Float): Float { val c = x.coerceIn(0f, 1f); return 1f - (1f - c) * (1f - c) * (1f - c) }
+
+    /** Draws a surface during the countdown/finale. Returns false to fall back to normal drawing. */
+    private fun drawCountdown(s: Surface, cd: Countdown): Boolean {
+        fillQuad(s)
+        if (s.type == ContentType.TEXT) {
+            val tex: Int
+            val zoom: Float
+            var fade = 1f
+            if (cd.t < cd.n) {
+                val sec = cd.t.toInt()
+                val f = cd.t - sec
+                tex = cachedText((cd.n - sec).toString(), s)
+                zoom = 0.4f + 0.6f * easeOut(f / 0.35f)
+                if (f > 0.85f) fade = (1f - f) / 0.15f
+            } else {
+                val msg = s.text ?: Scene.partyMessage
+                tex = cachedText(msg, s)
+                zoom = 0.35f + 0.65f * easeOut((cd.t - cd.n) / 0.7f)
+            }
+            if (tex == 0) return false
+            val p = textProg
+            GLES20.glUseProgram(p.id)
+            GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
+            GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, tex)
+            GLES20.glUniform1i(p.uTex, 0)
+            GLES20.glUniform1i(p.uEffect, 1)
+            GLES20.glUniform1f(p.uTime, s.phase)
+            GLES20.glUniform1f(p.uZoom, zoom)
+            GLES20.glUniform1f(p.uFade, fade)
+            GLES20.glUniform3f(p.uColor, 0.3f, 0.6f, 1f)
+            GLES20.glUniform1f(p.uOpacity, s.opacity)
+            drawQuad(p)
+        } else {
+            val p = effectProg
+            GLES20.glUseProgram(p.id)
+            val counting = cd.t < cd.n
+            GLES20.glUniform1i(p.uEffect, if (counting) 22 else 23)
+            GLES20.glUniform1f(p.uTime, if (counting) cd.t else cd.t - cd.n)
+            GLES20.glUniform1f(p.uCount, cd.n.toFloat())
+            GLES20.glUniform1f(p.uSeed, (s.id % 50).toFloat())
+            GLES20.glUniform3f(p.uColor, 0.3f, 0.6f, 1f)
+            GLES20.glUniform1f(p.uOpacity, s.opacity)
+            drawQuad(p)
+        }
+        return true
+    }
+
+    private fun fillQuad(s: Surface) {
         computeQ(s.pts)
         quadBuf.clear()
         for (i in 0 until 4) {
@@ -292,6 +383,22 @@ class MapRenderer : GLSurfaceView.Renderer {
             quadBuf.put(uvs[i * 2] * q[i]).put(uvs[i * 2 + 1] * q[i]).put(q[i])
         }
         quadBuf.position(0)
+    }
+
+    private fun drawQuad(p: Prog) {
+        quadBuf.position(0)
+        GLES20.glEnableVertexAttribArray(p.aPos)
+        GLES20.glVertexAttribPointer(p.aPos, 2, GLES20.GL_FLOAT, false, 20, quadBuf)
+        quadBuf.position(2)
+        GLES20.glEnableVertexAttribArray(p.aTex)
+        GLES20.glVertexAttribPointer(p.aTex, 3, GLES20.GL_FLOAT, false, 20, quadBuf)
+        GLES20.glDrawArrays(GLES20.GL_TRIANGLE_FAN, 0, 4)
+        GLES20.glDisableVertexAttribArray(p.aPos)
+        GLES20.glDisableVertexAttribArray(p.aTex)
+    }
+
+    private fun drawSurface(s: Surface, index: Int) {
+        fillQuad(s)
 
         val img = images[s.id]
         val txt = texts[s.id]
@@ -313,6 +420,8 @@ class MapRenderer : GLSurfaceView.Renderer {
                 GLES20.glUniform1i(p.uTex, 0)
                 GLES20.glUniform1i(p.uEffect, s.effect.coerceIn(0, 1))
                 GLES20.glUniform1f(p.uTime, s.phase)
+                GLES20.glUniform1f(p.uZoom, 1f)
+                GLES20.glUniform1f(p.uFade, 1f)
                 GLES20.glUniform3f(
                     p.uColor,
                     ((s.color shr 16) and 0xFF) / 255f,

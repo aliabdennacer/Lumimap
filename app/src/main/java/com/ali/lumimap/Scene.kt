@@ -11,7 +11,8 @@ object Effects {
         "Solid color", "Rainbow flow", "Plasma", "Pulse", "Scan line", "Neon edges",
         "Waves", "Fire", "Checker flip", "Alignment grid", "Strobe", "Sparkle",
         "Radial burst", "Fill up", "Digital rain", "Color cycle",
-        "🎉 Confetti", "🎈 Balloons", "🎆 Fireworks", "🕯 Candles", "💡 Party lights", "🎁 Gift wrap"
+        "🎉 Confetti", "🎈 Balloons", "🎆 Fireworks", "🕯 Candles", "💡 Party lights", "🎁 Gift wrap",
+        "⏱ Countdown pulse", "🎆 Grand finale"
     )
     const val GRID = 9
     /** Effects used by Auto show (no grid, strobe or plain color). */
@@ -107,6 +108,11 @@ object Scene {
     var autoInterval = 8f
     var videoSound = false
     var party = false       // Auto show uses the birthday pack
+    var partyMessage = "Happy Birthday!"
+    /** Countdown show: elapsedRealtime at start (0 = off), length in seconds. */
+    var countdownStart = 0L
+    var countdownFrom = 10
+    const val FINALE_SECONDS = 15f
     var nextId = 1
     @Volatile var revision = 0L
     var mediaDir: File = File(".")
@@ -166,6 +172,7 @@ object Scene {
         put("interval", autoInterval.toDouble())
         put("sound", videoSound)
         put("party", party)
+        put("partyMessage", partyMessage)
     }
 
     fun autoList(): IntArray = if (party) Effects.birthday else Effects.auto
@@ -186,6 +193,7 @@ object Scene {
     fun birthdayParty(name: String?) {
         val who = name?.trim()?.take(40).orEmpty()
         val message = if (who.isEmpty()) "Happy Birthday!" else "Happy Birthday\n$who!"
+        partyMessage = message
         val visualSurfaces = surfaces.filter { it.type != ContentType.TEXT }
         if (visualSurfaces.isEmpty()) {
             val bg = add()
@@ -226,6 +234,7 @@ object Scene {
         autoInterval = o.optDouble("interval", 8.0).toFloat().coerceIn(2f, 120f)
         videoSound = o.optBoolean("sound", false)
         party = o.optBoolean("party", false)
+        partyMessage = o.optString("partyMessage", "Happy Birthday!")
         changed()
     }
 }
