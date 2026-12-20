@@ -102,6 +102,7 @@
     <div class="row" style="margin-top:10px">
       <button class="party" onclick="api('countdown',{n:10})">⏱ Countdown + fireworks</button>
       <button onclick="api('countdown',{n:5})">5 s</button>
+      <button onclick="ribbonSign()">🎀 Ribbon banner sign</button>
       <button onclick="api('countdown',{n:30})">30 s</button>
     </div>
     <div class="hint" style="margin-top:8px">Fills your surfaces with confetti, balloons, fireworks, candles and party lights, adds a "Happy Birthday" sign and starts a birthday auto show. Your corners stay where they are.</div>
@@ -125,6 +126,7 @@
     <div class="row" style="margin-top:8px">
       <button onclick="sendText()">🔤 Show text</button>
       <button id="st1" onclick="api('set',{s:sel,style:1})">💎 3D blue</button>
+      <button id="st3" onclick="api('set',{s:sel,style:3})">🎀 Ribbon</button>
       <button id="st2" onclick="api('set',{s:sel,style:2})">🍼 Pastel</button>
       <button id="st0" onclick="api('set',{s:sel,style:0})">🎨 Surface color</button>
     </div>
@@ -339,6 +341,7 @@ function render() {
   $('st1').className = s && s.type === 'TEXT' && s.effect === 1 ? 'sel' : '';
   $('st0').className = s && s.type === 'TEXT' && s.effect === 0 ? 'sel' : '';
   $('st2').className = s && s.type === 'TEXT' && s.effect === 2 ? 'sel' : '';
+  $('st3').className = s && s.type === 'TEXT' && s.effect === 3 ? 'sel' : '';
   if (document.activeElement !== $('interval')) $('interval').value = S.interval;
   $('intv').textContent = Math.round(S.interval) + 's';
   $('slots').innerHTML = S.slots.map((has, i) =>
@@ -353,6 +356,11 @@ function startParty() {
 function startBaby() {
   api('birthday', { name: $('bbName').value.trim(), baby: 1, age: $('bbAge').value.trim() })
     .then(() => { const t = cur(); if (t && t.type === 'TEXT') $('txt').value = t.text || ''; });
+}
+function ribbonSign() {
+  const t = S && S.surfaces.find(x => x.type === 'TEXT');
+  if (t) api('set', { s: t.id, style: 3 });
+  else api('add').then(st => { const n = st.surfaces[st.surfaces.length - 1]; api('set', { s: n.id, text: st.partyMessage || 'Happy Birthday!', style: 3 }); });
 }
 function sendText() { const t = $('txt').value.trim(); if (t) api('set', { s: sel, text: t }); }
 function pick(id) { sel = id; api('select', { s: id }); }
@@ -476,13 +484,13 @@ const GL = { ok: false };
     const p = s.pts, W = gcv.width, H = gcv.height;
     const w = (Math.hypot(p[2] - p[0], p[3] - p[1]) + Math.hypot(p[4] - p[6], p[5] - p[7])) / 2 * W;
     const h = (Math.hypot(p[6] - p[0], p[7] - p[1]) + Math.hypot(p[4] - p[2], p[5] - p[3])) / 2 * H;
-    const asp = Math.max(1, Math.min(40, Math.floor((h < 1 ? 4 : w / h) * 4))) / 4;
+    const asp = Math.max(1, Math.min(40, Math.floor((h < 1 ? 4 : w / h) * 4))) / 4 * (s.effect === 3 ? 1.33 : 1);
     const key = s.text + '|' + asp;
     let e = texts[s.id];
     if (e && e.key === key) return e.tex;
     const c = document.createElement('canvas'), ch = 256, cw = Math.max(128, Math.min(1024, Math.round(ch * asp)));
     c.width = cw; c.height = ch;
-    const x = c.getContext('2d'), lines = s.text.split('\n').map(l => l.trim()).filter(Boolean);
+    const x = c.getContext('2d'), lines = (s.effect === 3 ? s.text.replace(/\n/g, ' ') : s.text).split('\n').map(l => l.trim()).filter(Boolean);
     if (!lines.length) lines.push(' ');
     x.font = 'bold 100px system-ui, sans-serif';
     const widest = Math.max(1, ...lines.map(l => x.measureText(l).width));
@@ -549,7 +557,7 @@ const GL = { ok: false };
       gl.enableVertexAttribArray(pr.aTex); gl.vertexAttribPointer(pr.aTex, 3, gl.FLOAT, false, 20, 8);
       if (isText) {
         gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, tex); gl.uniform1i(pr.uTex, 0);
-        gl.uniform1i(pr.uEffect, Math.max(0, Math.min(2, s.effect | 0))); gl.uniform1f(pr.uTime, phase[s.id]); gl.uniform3fv(pr.uColor, rgb(s.color));
+        gl.uniform1i(pr.uEffect, Math.max(0, Math.min(3, s.effect | 0))); gl.uniform1f(pr.uTime, phase[s.id]); gl.uniform3fv(pr.uColor, rgb(s.color));
         gl.uniform1f(pr.uZoom, 1); gl.uniform1f(pr.uFade, 1);
       } else if (tex) {
         gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, tex); gl.uniform1i(pr.uTex, 0);

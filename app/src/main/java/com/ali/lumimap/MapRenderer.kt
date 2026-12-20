@@ -203,11 +203,13 @@ class MapRenderer : GLSurfaceView.Renderer {
                 images.remove(s.id)?.let { deleteTex(it.tex) }
             }
             if (s.type == ContentType.TEXT && s.text != null) {
-                val key = s.text + "|" + aspectBucket(s)
+                val ribbon = s.effect == 3
+                val key = s.text + "|" + aspectBucket(s) + "|" + ribbon
                 val cur = texts[s.id]
                 if (cur == null || cur.key != key) {
                     cur?.let { deleteTex(it.tex) }
-                    texts[s.id] = TextSlot(key, makeTextTexture(s.text!!, aspectBucket(s) / 4f))
+                    // the ribbon band is 0.8 wide x 0.6 tall of the surface
+                    texts[s.id] = TextSlot(key, makeTextTexture(if (ribbon) s.text!!.replace("\n", " ") else s.text!!, aspectBucket(s) / 4f * if (ribbon) 1.33f else 1f))
                 }
             } else {
                 texts.remove(s.id)?.let { deleteTex(it.tex) }
@@ -418,7 +420,7 @@ class MapRenderer : GLSurfaceView.Renderer {
                 GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
                 GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, txt.tex)
                 GLES20.glUniform1i(p.uTex, 0)
-                GLES20.glUniform1i(p.uEffect, s.effect.coerceIn(0, 2))
+                GLES20.glUniform1i(p.uEffect, s.effect.coerceIn(0, 3))
                 GLES20.glUniform1f(p.uTime, s.phase)
                 GLES20.glUniform1f(p.uZoom, 1f)
                 GLES20.glUniform1f(p.uFade, 1f)

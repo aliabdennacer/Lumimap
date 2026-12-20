@@ -135,7 +135,7 @@ class RemoteServer(private val act: MainActivity) {
                     q["opacity"]?.toFloatOrNull()?.let { s.opacity = it.coerceIn(0f, 1f) }
                     q["visible"]?.let { s.visible = it == "1" || it == "true" }
                     q["text"]?.let { tx -> if (tx.isNotBlank()) Scene.setText(s, tx, q["style"]?.toIntOrNull() ?: if (s.type == ContentType.TEXT) s.effect else 1) }
-                    q["style"]?.toIntOrNull()?.let { if (s.type == ContentType.TEXT) s.effect = it.coerceIn(0, 2) }
+                    q["style"]?.toIntOrNull()?.let { if (s.type == ContentType.TEXT) s.effect = it.coerceIn(0, 3) }
                     q["media"]?.let { m -> if (File(Scene.mediaDir, Media.safeName(m)).exists()) Media.assign(s.id, Media.safeName(m)) }
                 }
                 "global" -> {

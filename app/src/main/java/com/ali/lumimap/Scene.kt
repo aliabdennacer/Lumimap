@@ -23,7 +23,7 @@ object Effects {
     val birthday = intArrayOf(16, 30, 17, 18, 31, 19, 20, 21)
     /** Baby pack. */
     val baby = intArrayOf(24, 25, 26, 27, 28, 29)
-    val TEXT_STYLES = listOf("Your color (glow)", "3D blue chrome", "Pastel baby")
+    val TEXT_STYLES = listOf("Your color (glow)", "3D blue chrome", "Pastel baby", "3D ribbon banner")
 }
 
 val CORNER_NAMES = listOf("Top-left", "Top-right", "Bottom-right", "Bottom-left", "Whole surface")
@@ -196,7 +196,7 @@ object Scene {
         if (text.isBlank()) return
         s.text = text.take(120)
         s.type = ContentType.TEXT
-        s.effect = style.coerceIn(0, 2)
+        s.effect = style.coerceIn(0, 3)
         changed()
     }
 

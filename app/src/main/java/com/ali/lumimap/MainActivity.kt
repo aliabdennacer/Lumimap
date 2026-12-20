@@ -368,8 +368,8 @@ class MainActivity : Activity() {
             items.add("🔤  Show text…" to { askText("Text on this surface", s.text ?: "Happy Birthday!") { t ->
                 synchronized(Scene.lock) { Scene.selectedSurface()?.let { Scene.setText(it, t, if (it.type == ContentType.TEXT) it.effect else 1) } }
             } })
-            if (s.type == ContentType.TEXT) items.add("🌈  Text style: ${Effects.TEXT_STYLES[s.effect.coerceIn(0, 2)]}" to {
-                synchronized(Scene.lock) { Scene.selectedSurface()?.let { it.effect = (it.effect.coerceIn(0, 2) + 1) % 3 }; Scene.changed() }
+            if (s.type == ContentType.TEXT) items.add("🌈  Text style: ${Effects.TEXT_STYLES[s.effect.coerceIn(0, 3)]}" to {
+                synchronized(Scene.lock) { Scene.selectedSurface()?.let { it.effect = (it.effect.coerceIn(0, 3) + 1) % 4 }; Scene.changed() }
             })
             items.add("🖼  Use an image  ›" to { showMediaMenu(ContentType.IMAGE) })
             items.add("🎬  Use a video  ›" to { showMediaMenu(ContentType.VIDEO) })
@@ -426,6 +426,17 @@ class MainActivity : Activity() {
                         }
                     }
                 })
+            },
+            "🎀  Sign as 3D ribbon banner" to {
+                synchronized(Scene.lock) {
+                    val signs = Scene.surfaces.filter { it.type == ContentType.TEXT }
+                    if (signs.isEmpty()) {
+                        val t = Scene.add()
+                        floatArrayOf(0.12f, 0.3f, 0.88f, 0.3f, 0.88f, 0.7f, 0.12f, 0.7f).copyInto(t.pts)
+                        Scene.setText(t, Scene.partyMessage, 3)
+                    } else signs.forEach { it.effect = 3 }
+                    Scene.changed()
+                }
             },
             "⏱  Countdown + fireworks: 10 seconds" to { startCountdown(10) },
             "⏱  Countdown + fireworks: 5 seconds" to { startCountdown(5) },

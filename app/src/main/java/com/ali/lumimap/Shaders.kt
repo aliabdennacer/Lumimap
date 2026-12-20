@@ -626,7 +626,45 @@ void main() {
     g += texture2D(uTex, uv + vec2(cos(an) * 0.008, sin(an) * 0.02)).a;
   }
   g /= 8.0;
-  if (uEffect == 2) {
+  if (uEffect == 3) {
+    // 3D ribbon banner: waving satin band with the text printed on it, folded notched tails
+    vec2 q = vTex.xy / vTex.z;
+    float ph = q.x * 5.65 - uTime * 1.6;
+    float cy = 0.5 + 0.07 * sin(ph);
+    float slope = 0.4 * cos(ph);
+    float light = clamp(0.78 - slope * 0.55, 0.3, 1.2);
+    float v = (q.y - cy) / 0.3;
+    vec3 c = vec3(0.0);
+    float cov = 0.0;
+    // soft shadow under the ribbon
+    float shv = (q.y - cy - 0.06) / 0.34;
+    float shadow = smoothstep(1.0, 0.5, abs(shv)) * smoothstep(0.0, 0.08, q.x) * smoothstep(1.0, 0.92, q.x) * 0.35;
+    // tails behind, lower, with V notches
+    float v2 = (q.y - cy - 0.12) / 0.24;
+    float notchL = 0.07 * (1.0 - abs(v2));
+    float inTail = smoothstep(1.0, 0.95, abs(v2)) *
+      max(smoothstep(notchL, notchL + 0.004, q.x) * smoothstep(0.17, 0.12, q.x), smoothstep(0.83, 0.88, q.x) * smoothstep(1.0 - notchL, 0.996 - notchL, q.x));
+    vec3 tailC = vec3(0.03, 0.13, 0.48) * light * (1.0 - v2 * v2 * 0.3);
+    c = mix(c, tailC, inTail);
+    cov = max(cov, inTail);
+    // main band
+    float bodyA = smoothstep(1.0, 0.96, abs(v)) * smoothstep(0.075, 0.085, q.x) * smoothstep(0.925, 0.915, q.x);
+    vec2 tuv = (vec2((q.x - 0.1) / 0.8, v * 0.5 + 0.5) - 0.5) * uZoom + 0.5;
+    float inT = step(0.0, tuv.x) * step(tuv.x, 1.0);
+    float ta = texture2D(uTex, tuv).a * inT;
+    float tsh = texture2D(uTex, tuv + vec2(-0.003, -0.02)).a * inT;
+    float sheen = pow(max(0.0, 1.0 - abs(v + 0.45 - 0.3 * sin(ph + 1.0)) * 2.0), 8.0);
+    vec3 rib = vec3(0.07, 0.3, 0.95) * light * (1.0 - v * v * 0.35) + vec3(1.0) * sheen * 0.35 * light;
+    float stripe = smoothstep(0.84, 0.87, abs(v)) * smoothstep(0.95, 0.92, abs(v));
+    rib = mix(rib, vec3(0.88, 0.93, 1.0) * light, stripe);
+    float endFold = smoothstep(0.12, 0.08, q.x) + smoothstep(0.88, 0.92, q.x);
+    rib *= 1.0 - 0.35 * endFold;
+    vec3 bc = mix(rib, rib * 0.5, tsh * (1.0 - ta) * 0.8);
+    bc = mix(bc, vec3(1.0) * (0.82 + 0.18 * light) + vec3(1.0) * sheen * 0.1, ta);
+    c = mix(c, bc, bodyA);
+    cov = max(cov, bodyA);
+    gl_FragColor = vec4(c, max(cov, shadow) * uOpacity * uFade);
+  } else if (uEffect == 2) {
     float o1 = 0.0;
     float o2 = 0.0;
     float sh = 0.0;
