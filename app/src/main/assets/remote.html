@@ -400,7 +400,7 @@ const GL = { ok: false };
   const VS = 'attribute vec2 aPos; attribute vec3 aTex; varying vec3 vTex; void main(){ vTex=aTex; gl_Position=vec4(aPos,0.0,1.0); }';
   const TEX_FS = 'precision mediump float; varying vec3 vTex; uniform sampler2D uTex; uniform float uOpacity;' +
     'void main(){ vec2 uv=vTex.xy/vTex.z; vec4 c=texture2D(uTex,uv); gl_FragColor=vec4(c.rgb,c.a*uOpacity); }';
-  const AUTO = [1, 2, 3, 4, 5, 6, 7, 8, 11, 12, 13, 14, 15], BDAY = [16, 17, 18, 19, 20, 21], BABY = [24, 25, 26, 27, 28, 29], UV = [0, 0, 1, 0, 1, 1, 0, 1];
+  const AUTO = [1, 2, 3, 4, 5, 6, 7, 8, 11, 12, 13, 14, 15], BDAY = [16, 30, 17, 18, 31, 19, 20, 21], BABY = [24, 25, 26, 27, 28, 29], UV = [0, 0, 1, 0, 1, 1, 0, 1];
   const buf = gl.createBuffer(), media = {}, phase = {};
   const texts = {};
   let fx = null, tx = null, txp = null, last = performance.now(), clock = 0;

@@ -16,7 +16,7 @@ remote page on any phone that is on the same Wi-Fi.
 - **16 built-in visuals**: Rainbow flow, Plasma, Pulse, Scan line, Neon edges, Waves, Fire,
   Checker flip, Sparkle, Radial burst, Fill up, Digital rain, Color cycle, Strobe, Solid
   color and an **Alignment grid**.
-- **🎂 Birthday pack**: premium 3D blue Confetti, Balloons, Fireworks, Candles, Party lights and Gift wrap,
+- **🎂 Birthday pack**: premium 3D blue Confetti, Silk ribbons, Curly streamers, Balloons, Fireworks, Candles, Party lights and Gift wrap,
   plus **3D blue chrome text** ("Happy Birthday, Ali!") and a one-click **Birthday party** that
   sets up the whole show, and a **countdown + fireworks finale** (3D numbers count down with beeps, then 15 s
   of fireworks). Open both from Menu → Birthday party or the Birthday section on the phone page.

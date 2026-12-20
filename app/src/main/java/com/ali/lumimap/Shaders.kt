@@ -524,6 +524,71 @@ void main() {
       acc = wc;
     }
     col = acc;
+  } else if (uEffect == 30) {
+    // Silk ribbons: twisting satin bands, blue and white, front/back faces, moving sheen, soft shadows
+    vec3 acc = navy(uv);
+    for (int i = 0; i < 6; i++) {
+      float fi = float(i);
+      float dep = (fi + 1.0) / 6.0;
+      float h = hash(vec2(fi, 12.3));
+      float sp = 0.6 + 0.5 * h;
+      float fq = 3.0 + 2.0 * h;
+      float base = 0.12 + 0.76 * fract(h * 7.1 + fi * 0.23);
+      float a1 = uv.x * fq + t * sp + fi * 1.7;
+      float a2 = uv.x * 9.0 - t * sp * 1.3 + fi;
+      float cy = base + 0.09 * sin(a1) + 0.035 * sin(a2);
+      float dy = 0.09 * fq * cos(a1) + 0.315 * cos(a2);
+      float th = uv.x * (4.0 + 3.0 * h) - t * (1.2 + h) + fi * 2.0;
+      float cs = cos(th);
+      float w = (0.028 + 0.034 * dep) * (0.12 + 0.88 * abs(cs)) * sqrt(1.0 + dy * dy);
+      acc *= 1.0 - 0.35 * dep * smoothstep(1.7, 0.5, abs((uv.y - cy - 0.025) / (w + 0.001)));
+      float v = (uv.y - cy) / w;
+      if (abs(v) < 1.0) {
+        bool white = mod(fi, 2.0) > 0.5;
+        vec3 front = white ? vec3(0.92, 0.95, 1.0) : vec3(0.08, 0.34, 1.0);
+        vec3 back = white ? vec3(0.62, 0.7, 0.84) : vec3(0.03, 0.15, 0.58);
+        float curve = sqrt(1.0 - v * v);
+        float sheen = pow(max(0.0, 1.0 - abs(v - sin(th) * 0.6) * 1.8), 6.0);
+        vec3 rc = (cs > 0.0 ? front : back) * (0.45 + 0.55 * curve) * (0.35 + 0.65 * abs(cs))
+                + vec3(1.0) * sheen * (0.3 + 0.55 * abs(cs));
+        acc = mix(acc, rc * (0.6 + 0.4 * dep), smoothstep(1.0, 0.82, abs(v)));
+      }
+    }
+    col = acc;
+  } else if (uEffect == 31) {
+    // Curly streamers: spiral party ribbons tumbling down
+    vec3 acc = navy(uv);
+    for (int i = 0; i < 8; i++) {
+      float fi = float(i);
+      float h = hash(vec2(fi, 21.7));
+      float dep = 0.4 + 0.6 * hash(vec2(fi, 3.9));
+      float x0 = 0.07 + 0.86 * fract(h * 5.3 + fi * 0.31);
+      float R = 0.025 + 0.03 * dep;
+      float k = 16.0 + 10.0 * h;
+      float head = fract(t * (0.07 + 0.05 * dep) + h) * 1.8 - 0.3;
+      float len = 0.5 + 0.2 * h;
+      if (uv.y < head && uv.y > head - len) {
+        float ph = uv.y * k + t * (1.5 + h) + fi;
+        float xc = x0 + R * sin(ph) + 0.02 * sin(uv.y * 3.0 + t + fi);
+        float dxdy = R * k * cos(ph);
+        float tw = cos(ph * 0.5 + t * 2.0 + fi);
+        float w = (0.013 + 0.014 * dep) * (0.2 + 0.8 * abs(tw)) * sqrt(1.0 + dxdy * dxdy);
+        float v = (uv.x - xc) / w;
+        if (abs(v) < 1.0) {
+          float cs = cos(ph);
+          bool white = mod(fi, 2.0) > 0.5;
+          vec3 front = white ? vec3(0.92, 0.95, 1.0) : vec3(0.1, 0.38, 1.0);
+          vec3 back = white ? vec3(0.6, 0.68, 0.82) : vec3(0.03, 0.14, 0.55);
+          float side = smoothstep(-0.35, 0.35, tw);
+          float sheen = pow(max(0.0, 1.0 - abs(v - sin(ph) * 0.5) * 1.8), 6.0);
+          vec3 rc = mix(back, front, side) * (0.45 + 0.55 * sqrt(1.0 - v * v)) * (0.45 + 0.55 * abs(tw))
+                  + vec3(1.0) * sheen * (0.25 + 0.5 * abs(tw)) + vec3(1.0) * pow(max(cs, 0.0), 10.0) * 0.3;
+          float fade = smoothstep(head - len, head - len + 0.1, uv.y) * smoothstep(head, head - 0.02, uv.y);
+          acc = mix(acc, rc * (0.55 + 0.45 * dep), smoothstep(1.0, 0.78, abs(v)) * fade);
+        }
+      }
+    }
+    col = acc;
   }
   gl_FragColor = vec4(col, uOpacity);
 }

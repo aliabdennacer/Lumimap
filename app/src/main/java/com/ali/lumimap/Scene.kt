@@ -13,13 +13,14 @@ object Effects {
         "Radial burst", "Fill up", "Digital rain", "Color cycle",
         "🎉 Confetti", "🎈 Balloons", "🎆 Fireworks", "🕯 Candles", "💡 Party lights", "🎁 Gift wrap",
         "⏱ Countdown pulse", "🎆 Grand finale",
-        "🧸 Teddy bears", "🫧 Bubbles", "🌙 Moon & stars", "☁ Clouds & rainbow", "🧱 Toy blocks", "🦆 Rubber ducks"
+        "🧸 Teddy bears", "🫧 Bubbles", "🌙 Moon & stars", "☁ Clouds & rainbow", "🧱 Toy blocks", "🦆 Rubber ducks",
+        "🎀 Silk ribbons", "🎗 Curly streamers"
     )
     const val GRID = 9
     /** Effects used by Auto show (no grid, strobe or plain color). */
     val auto = intArrayOf(1, 2, 3, 4, 5, 6, 7, 8, 11, 12, 13, 14, 15)
     /** Birthday pack, used by Auto show in party mode. */
-    val birthday = intArrayOf(16, 17, 18, 19, 20, 21)
+    val birthday = intArrayOf(16, 30, 17, 18, 31, 19, 20, 21)
     /** Baby pack. */
     val baby = intArrayOf(24, 25, 26, 27, 28, 29)
     val TEXT_STYLES = listOf("Your color (glow)", "3D blue chrome", "Pastel baby")
