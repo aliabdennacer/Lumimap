@@ -51,6 +51,9 @@ class MainActivity : Activity() {
     private var okLongPressed = false
     private var tvEditing = false   // editing started with the projector remote
     private var tone: ToneGenerator? = null
+    private var tlIndex = -1
+    private val tlRunnable = Runnable { tlNext() }
+    private var scheduleFiredDay = -1
     private val beepToken = Any()
 
     companion object {
@@ -155,6 +158,7 @@ class MainActivity : Activity() {
             updateHud()
             if (Scene.revision != savedRevision) saveAutosave()
             localIp()?.let { Scene.wishUrl = "http://$it:${server.port}/wish" }
+            checkSchedule()
             handler.postDelayed(this, 300)
         }
     }
@@ -384,6 +388,7 @@ class MainActivity : Activity() {
                 }
                 setEditing(true)
             })
+            items.add("🎬  Show timeline & sleep timer  ›" to { showShowMenu() })
             items.add("🎵  Music  ›" to { showMusicMenu() })
             items.add("💌  Guest wishes wall  ›" to { showWishesMenu() })
             items.add("💾  Scenes (save / load)  ›" to { showScenesMenu() })
@@ -533,6 +538,104 @@ class MainActivity : Activity() {
         handler.postAtTime({
             try { tg.startTone(ToneGenerator.TONE_CDMA_ALERT_INCALL_LITE, 900) } catch (_: Exception) {}
         }, beepToken, t0 + n * 1000L)
+    }
+
+    // ---------------- show timeline, schedule, sleep ----------------
+
+    fun playTimeline() = runOnUiThread {
+        handler.removeCallbacks(tlRunnable)
+        tlIndex = -1
+        synchronized(Scene.lock) { Scene.timelineRunning = true }
+        tlNext()
+    }
+
+    fun stopTimeline() = runOnUiThread {
+        handler.removeCallbacks(tlRunnable)
+        tlIndex = -1
+        synchronized(Scene.lock) { Scene.timelineRunning = false; Scene.timelineIndex = -1; Scene.changed() }
+    }
+
+    private fun tlNext() {
+        val (steps, loop) = synchronized(Scene.lock) { Scene.timeline.toList() to Scene.timelineLoop }
+        if (steps.isEmpty()) { stopTimeline(); return }
+        tlIndex++
+        if (tlIndex >= steps.size) {
+            if (loop) tlIndex = 0 else { stopTimeline(); return }
+        }
+        val st = steps[tlIndex]
+        synchronized(Scene.lock) {
+            Scene.timelineIndex = tlIndex
+            Scene.timelineStepStart = System.currentTimeMillis()
+            Scene.changed()
+        }
+        try { applyStep(st) } catch (e: Exception) { android.util.Log.w("LumiMap", "step failed", e) }
+        handler.postDelayed(tlRunnable, (st.secs * 1000).toLong())
+    }
+
+    private fun applyStep(st: Step) {
+        if (st.type == "scene") { st.arg.toIntOrNull()?.let { loadSlot(it) }; return }
+        if (st.type == "countdown") { startCountdown(st.arg.toIntOrNull() ?: 10); return }
+        if (st.type == "music") { if (st.arg.isNotBlank()) MusicEngine.play(st.arg); return }
+        if (st.type == "musicstop") { MusicEngine.stop(); return }
+        synchronized(Scene.lock) {
+            Scene.blackout = false
+            when (st.type) {
+                "occasion" -> {
+                    val k = st.arg.substringBefore('|').ifEmpty { "birthday" }
+                    val n = st.arg.substringAfter('|', "")
+                    if (Effects.packs.containsKey(k)) Scene.occasion(k, Scene.occasionMessage(k, n))
+                }
+                "burst" -> Scene.burst(st.arg.ifEmpty { "fireworks" })
+                "visual" -> {
+                    val e = st.arg.toIntOrNull()?.coerceIn(0, Effects.names.size - 1) ?: 1
+                    Scene.autoShow = false
+                    Scene.surfaces.filter { it.type == ContentType.EFFECT || it.type == ContentType.IMAGE || it.type == ContentType.VIDEO }
+                        .forEach { it.type = ContentType.EFFECT; it.effect = e }
+                }
+                "auto" -> Scene.autoShow = true
+                "text" -> Scene.surfaces.firstOrNull { it.type == ContentType.TEXT }?.let { Scene.setText(it, st.arg, it.effect) }
+                "blackout" -> Scene.blackout = true
+            }
+            Scene.changed()
+        }
+    }
+
+    private fun checkSchedule() {
+        val (at, sleep) = synchronized(Scene.lock) { Scene.scheduleAt to Scene.sleepAt }
+        val now = java.util.Calendar.getInstance()
+        if (at.isNotEmpty()) {
+            val hm = String.format("%02d:%02d", now.get(java.util.Calendar.HOUR_OF_DAY), now.get(java.util.Calendar.MINUTE))
+            val day = now.get(java.util.Calendar.DAY_OF_YEAR)
+            if (hm == at && scheduleFiredDay != day) {
+                scheduleFiredDay = day
+                val hasSteps = synchronized(Scene.lock) { Scene.timeline.isNotEmpty() }
+                if (hasSteps) playTimeline() else startCountdown(10)
+            }
+        }
+        if (sleep > 0L && System.currentTimeMillis() >= sleep) {
+            stopTimeline()
+            MusicEngine.stop()
+            synchronized(Scene.lock) { Scene.sleepAt = 0L; Scene.blackout = true; Scene.changed() }
+        }
+    }
+
+    fun setSleep(minutes: Int) = synchronized(Scene.lock) {
+        Scene.sleepAt = if (minutes > 0) System.currentTimeMillis() + minutes * 60_000L else 0L
+        Scene.changed()
+    }
+
+    private fun showShowMenu() {
+        val (running, n, sleep) = synchronized(Scene.lock) { Triple(Scene.timelineRunning, Scene.timeline.size, Scene.sleepAt) }
+        val items = ArrayList<Pair<String, () -> Unit>>()
+        if (running) items.add("■  Stop the show timeline" to { stopTimeline(); Unit })
+        else items.add(if (n > 0) "▶  Play the show timeline ($n steps)" to { playTimeline(); Unit }
+                       else "📱  Build a timeline on your phone…" to { showRemoteInfo() })
+        val left = if (sleep > 0) " (${((sleep - System.currentTimeMillis()) / 60000).coerceAtLeast(0)} min left)" else ""
+        items.add("⏰  Sleep timer$left  ›" to {
+            menu("Sleep timer", listOf(15, 30, 60, 90, 120).map { m -> "In $m minutes" to { setSleep(m); Unit } } +
+                listOf("Off" to { setSleep(0); Unit }))
+        })
+        menu("Show", items)
     }
 
     /** Text input that works with the TV on-screen keyboard. */
@@ -752,9 +855,11 @@ class MainActivity : Activity() {
             synchronized(Scene.lock) {
                 val ed = Scene.editing; val cl = Scene.clean
                 val keep = ArrayList(Scene.wishes); val seq = Scene.wishSeq
+                val tl = ArrayList(Scene.timeline); val loop = Scene.timelineLoop; val sch = Scene.scheduleAt
                 Scene.loadJson(JSONObject(raw))
                 Scene.editing = ed; Scene.clean = cl
                 Scene.wishes.clear(); Scene.wishes.addAll(keep); Scene.wishSeq = seq
+                Scene.timeline.clear(); Scene.timeline.addAll(tl); Scene.timelineLoop = loop; Scene.scheduleAt = sch
             }
             true
         } catch (e: Exception) { false }

@@ -120,6 +120,20 @@ class RemoteServer(private val act: MainActivity) {
                     act.importJson(JSONObject(String(buf, 0, off, Charsets.UTF_8)))
                     sendJson(out, state())
                 }
+                path == "/api/timeline" && method == "POST" -> {
+                    if (length <= 0 || length > 500_000) throw IllegalArgumentException("bad timeline")
+                    val buf = ByteArray(length.toInt())
+                    var off = 0
+                    while (off < buf.size) { val n = inp.read(buf, off, buf.size - off); if (n < 0) break; off += n }
+                    val o = JSONObject(String(buf, 0, off, Charsets.UTF_8))
+                    synchronized(Scene.lock) {
+                        Scene.timeline.clear()
+                        o.optJSONArray("steps")?.let { a -> for (i in 0 until a.length()) a.optJSONObject(i)?.let { Scene.timeline.add(Step.fromJson(it)) } }
+                        Scene.timelineLoop = o.optBoolean("loop", Scene.timelineLoop)
+                        Scene.changed()
+                    }
+                    sendJson(out, state())
+                }
                 path == "/api/upload" && method == "POST" -> {
                     val name = upload(inp, length, query["name"])
                     act.onMediaUploaded(query["s"]?.toIntOrNull(), name)
@@ -142,6 +156,9 @@ class RemoteServer(private val act: MainActivity) {
             "save" -> { q["slot"]?.toIntOrNull()?.let { act.saveSlot(it) }; return }
             "load" -> { q["slot"]?.toIntOrNull()?.let { act.loadSlot(it) }; return }
             "countdown" -> { act.startCountdown(q["n"]?.toIntOrNull() ?: 10); return }
+            "tlplay" -> { act.playTimeline(); return }
+            "tlstop" -> { act.stopTimeline(); return }
+            "sleep" -> { act.setSleep(q["min"]?.toIntOrNull() ?: 0); return }
             "music" -> {
                 q["reactive"]?.let { MusicEngine.reactive = it == "1" }
                 q["loop"]?.let { MusicEngine.setLoop(it == "1") }
@@ -179,6 +196,7 @@ class RemoteServer(private val act: MainActivity) {
                 "wishdel" -> q["id"]?.toIntOrNull()?.let { id -> Scene.wishes.removeAll { it.id == id } }
                 "wishclear" -> Scene.wishes.clear()
                 "burst" -> Scene.burst(q["kind"] ?: "fireworks")
+                "schedule" -> Scene.scheduleAt = q["at"]?.takeIf { Regex("^\\d{2}:\\d{2}$").matches(it) } ?: ""
                 "add" -> { val n = q["n"]?.toIntOrNull() ?: 1; if (n > 1) Scene.addMany(n) else Scene.add() }
                 "birthday" -> Scene.birthdayParty(q["name"], q["baby"] == "1", q["age"]?.toIntOrNull())
                 "occasion" -> { val k = q["kind"] ?: "birthday"; if (Effects.packs.containsKey(k)) Scene.occasion(k, Scene.occasionMessage(k, q["name"])) }
@@ -239,6 +257,10 @@ class RemoteServer(private val act: MainActivity) {
             put("countdown", if (cs == 0L) -1.0 else (android.os.SystemClock.elapsedRealtime() - cs) / 1000.0)
             put("countdownFrom", Scene.countdownFrom)
             put("calib", Scene.calibrate)
+            put("timelineRunning", Scene.timelineRunning)
+            put("timelineIndex", Scene.timelineIndex)
+            put("stepElapsed", if (Scene.timelineRunning) (System.currentTimeMillis() - Scene.timelineStepStart) / 1000.0 else 0.0)
+            put("sleepLeft", if (Scene.sleepAt > 0) ((Scene.sleepAt - System.currentTimeMillis()) / 1000).coerceAtLeast(0) else -1)
             val rt = android.os.SystemClock.elapsedRealtime()
             put("burst", if (Scene.burstStart != 0L) JSONObject().put("effect", Scene.burstEffect)
                 .put("t", (rt - Scene.burstStart) / 1000.0).put("dur", Scene.burstSeconds.toDouble()) else JSONObject.NULL)

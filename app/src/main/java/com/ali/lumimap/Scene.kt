@@ -8,6 +8,14 @@ enum class ContentType { EFFECT, IMAGE, VIDEO, TEXT, WISHES, QR, MASK, SLIDES }
 
 class Wish(val id: Int, val name: String, val msg: String, val time: Long)
 
+/** One step of the show timeline. */
+class Step(val type: String, val arg: String, val secs: Float) {
+    fun toJson(): JSONObject = JSONObject().put("type", type).put("arg", arg).put("secs", secs.toDouble())
+    companion object {
+        fun fromJson(o: JSONObject) = Step(o.optString("type", "auto"), o.optString("arg", ""), o.optDouble("secs", 10.0).toFloat().coerceIn(1f, 3600f))
+    }
+}
+
 object Effects {
     val names = listOf(
         "Solid color", "Rainbow flow", "Plasma", "Pulse", "Scan line", "Neon edges",
@@ -168,6 +176,14 @@ object Scene {
         changed()
     }
     @Volatile var wishUrl = ""
+    // show timeline, schedule and sleep timer
+    val timeline = ArrayList<Step>()
+    var timelineLoop = false
+    var timelineRunning = false
+    var timelineIndex = -1
+    var timelineStepStart = 0L
+    var scheduleAt = ""          // "HH:MM", empty = off
+    var sleepAt = 0L             // wall-clock millis, 0 = off
     val wishes = ArrayList<Wish>()
     var wishSeq = 1
 
@@ -291,6 +307,9 @@ object Scene {
         put("sound", videoSound)
         put("party", party)
         put("clean", clean)
+        put("timeline", JSONArray().apply { timeline.forEach { put(it.toJson()) } })
+        put("timelineLoop", timelineLoop)
+        put("scheduleAt", scheduleAt)
         put("wishes", JSONArray().apply {
             wishes.forEach { w -> put(JSONObject().put("id", w.id).put("name", w.name).put("msg", w.msg).put("time", w.time)) }
         })
@@ -395,6 +414,10 @@ object Scene {
         videoSound = o.optBoolean("sound", false)
         party = o.optBoolean("party", false)
         clean = o.optBoolean("clean", true)
+        timeline.clear()
+        o.optJSONArray("timeline")?.let { a -> for (i in 0 until a.length()) a.optJSONObject(i)?.let { timeline.add(Step.fromJson(it)) } }
+        timelineLoop = o.optBoolean("timelineLoop", false)
+        scheduleAt = o.optString("scheduleAt", "")
         wishes.clear()
         o.optJSONArray("wishes")?.let { a ->
             for (i in 0 until a.length()) {

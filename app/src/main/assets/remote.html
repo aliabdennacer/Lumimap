@@ -212,6 +212,34 @@
   </section>
 
   <section>
+    <h3>🎬 Show timeline</h3>
+    <div class="hint" style="margin:-4px 0 10px">Build a show once, then play it with one tap. Each step runs for the seconds you set, then the next one starts.</div>
+    <div id="tl" style="display:grid;gap:8px"></div>
+    <div class="row" style="margin-top:10px">
+      <button onclick="tlAdd()">＋ Add step</button>
+      <button onclick="tlTemplate()">✨ Birthday show template</button>
+    </div>
+    <div class="row" style="margin-top:10px">
+      <button class="party" id="tlPlay" onclick="api(S && S.timelineRunning ? 'tlstop' : 'tlplay')">▶ Play show</button>
+      <button id="tlLoop" onclick="TL.loop=!TL.loop;tlSave()">🔁 Loop</button>
+    </div>
+    <h3 style="margin-top:16px">⏰ Schedule &amp; sleep</h3>
+    <div class="row">
+      <input type="time" id="schAt" class="inp" style="flex:0 0 auto;width:auto">
+      <button onclick="api('schedule',{at:$('schAt').value})">Set start time</button>
+      <button onclick="$('schAt').value='';api('schedule',{at:''})">Clear</button>
+    </div>
+    <div class="hint" id="schInfo" style="margin-top:6px"></div>
+    <div class="row" style="margin-top:10px">
+      <span style="color:var(--mut);font-size:13px">Sleep in</span>
+      <button onclick="api('sleep',{min:15})">15m</button><button onclick="api('sleep',{min:30})">30m</button>
+      <button onclick="api('sleep',{min:60})">1h</button><button onclick="api('sleep',{min:90})">1.5h</button>
+      <button onclick="api('sleep',{min:0})">Off</button>
+    </div>
+    <div class="hint" id="sleepInfo" style="margin-top:6px"></div>
+  </section>
+
+  <section>
     <h3>🎵 Music</h3>
     <div class="row">
       <span class="file"><button>⬆ Upload a song</button><input type="file" id="songFile" accept="audio/*,.mp3,.m4a,.wav,.ogg,.aac,.flac"></span>
@@ -438,7 +466,7 @@ function render() {
   if (!S) return;
   const s = cur();
   renderObjects();
-  renderMusic(); renderWishes();
+  renderMusic(); renderWishes(); renderTimeline();
   $('corners').innerHTML = CORNERS.map((c, i) =>
     `<button class="${S.corner === i ? 'sel' : ''}" onclick="api('select',{s:sel,c:${i}})">${c}</button>`).join('');
   $('effects').innerHTML = S.effects.map((n, i) =>
@@ -491,6 +519,76 @@ function upload(f, surface, barId, done) {
   x.onload = () => { bar.style.display = 'none'; if (x.status === 200) { apply(JSON.parse(x.responseText)); done && done(); } else alert('Upload failed: ' + x.responseText); };
   x.onerror = () => { bar.style.display = 'none'; alert('Upload failed – check Wi-Fi'); };
   x.send(f);
+}
+
+// ---------- show timeline ----------
+const STEP_TYPES = { occasion: '🎊 Occasion', countdown: '⏱ Countdown', burst: '🎆 Party burst', visual: '✦ All objects: visual',
+  auto: '🔄 Auto show', text: '🔤 Sign text', scene: '💾 Load scene', music: '🎵 Play song', musicstop: '🔇 Stop music', blackout: '⬛ Blackout' };
+let TL = { steps: [], loop: false }, tlSig = '', tlTimer = null;
+function tlSave() {
+  clearTimeout(tlTimer);
+  tlTimer = setTimeout(() => fetch('/api/timeline', { method: 'POST', body: JSON.stringify(TL) }).then(r => r.json()).then(apply), 250);
+  tlSig = ''; renderTimeline(true);
+}
+function tlAdd() { TL.steps.push({ type: 'auto', arg: '', secs: 20 }); tlSave(); }
+function tlTemplate() {
+  if (TL.steps.length && !confirm('Replace the current timeline with the birthday template?')) return;
+  const song = (S.audio || [])[0];
+  const name = ($('bdName') && $('bdName').value.trim()) || '';
+  TL.steps = [
+    ...(song ? [{ type: 'music', arg: song, secs: 1 }] : []),
+    { type: 'occasion', arg: 'birthday|' + name, secs: 20 },
+    { type: 'countdown', arg: '10', secs: 26 },
+    { type: 'burst', arg: 'fireworks', secs: 9 },
+    { type: 'visual', arg: '30', secs: 15 },
+    { type: 'auto', arg: '', secs: 60 }];
+  tlSave();
+}
+function tlSet(i, k, v) {
+  const st = TL.steps[i]; st[k] = v;
+  if (k === 'type') { st.arg = { occasion: 'birthday|', countdown: '10', burst: 'fireworks', visual: '16', scene: '1', music: (S.audio || [])[0] || '' }[v] || ''; if (v === 'countdown') st.secs = 26; }
+  if (k === 'arg' && st.type === 'countdown') st.secs = (+v || 10) + 16;
+  tlSave();
+}
+function tlMove(i, d) { const j = i + d; if (j < 0 || j >= TL.steps.length) return; [TL.steps[i], TL.steps[j]] = [TL.steps[j], TL.steps[i]]; tlSave(); }
+function tlArg(st, i) {
+  const sel = (opts, cur) => `<select onchange="tlSet(${i},'arg',this.value)">${opts.map(([v, n]) => `<option value="${esc(v)}" ${v === cur ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select>`;
+  switch (st.type) {
+    case 'occasion': {
+      const [k, n] = (st.arg + '|').split('|');
+      const packs = Object.entries(S.packs || {}).map(([pk, p]) => [pk, p.title]);
+      return `<select onchange="tlSet(${i},'arg',this.value+'|'+(this.nextElementSibling.value||''))">${packs.map(([v, t]) => `<option value="${v}" ${v === k ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select>` +
+        `<input class="inp" placeholder="Name" value="${esc(n)}" style="flex:1;min-width:0" onchange="tlSet(${i},'arg',this.previousElementSibling.value+'|'+this.value)">`;
+    }
+    case 'countdown': return sel([['5', '5 s'], ['10', '10 s'], ['15', '15 s'], ['30', '30 s']], st.arg);
+    case 'burst': return sel([['fireworks', '🎆 Fireworks'], ['confetti', '🎉 Confetti'], ['ribbons', '🎀 Ribbons'], ['streamers', '🎗 Streamers'], ['flash', '⚡ Flash']], st.arg);
+    case 'visual': return sel(S.effects.map((n, k) => [String(k), n]), st.arg);
+    case 'scene': return sel([['1', 'Scene 1'], ['2', 'Scene 2'], ['3', 'Scene 3'], ['4', 'Scene 4']], st.arg);
+    case 'music': return sel((S.audio || []).map(a => [a, a]), st.arg);
+    case 'text': return `<input class="inp" dir="auto" value="${esc(st.arg)}" placeholder="Text" onchange="tlSet(${i},'arg',this.value)">`;
+    default: return '';
+  }
+}
+function renderTimeline(force) {
+  if (!force && S.timeline && !$('tl').contains(document.activeElement)) {
+    const sig = JSON.stringify([S.timeline, S.timelineLoop]);
+    if (sig !== tlSig) { TL = { steps: JSON.parse(JSON.stringify(S.timeline)), loop: !!S.timelineLoop }; tlSig = sig; force = true; }
+  }
+  $('tlPlay').textContent = S.timelineRunning ? '■ Stop show' : '▶ Play show';
+  $('tlLoop').className = TL.loop ? 'on' : '';
+  $('schInfo').textContent = S.scheduleAt ? `Starts the show every day at ${S.scheduleAt} (a 10 s countdown if the timeline is empty).` : 'No start time set.';
+  if (document.activeElement !== $('schAt') && S.scheduleAt) $('schAt').value = S.scheduleAt;
+  $('sleepInfo').textContent = S.sleepLeft >= 0 ? `Blackout and music off in ${Math.ceil(S.sleepLeft / 60)} min.` : '';
+  const cards = $('tl').querySelectorAll('.obj');
+  cards.forEach((c, i) => c.classList.toggle('sel', S.timelineRunning && i === S.timelineIndex));
+  if (!force) return;
+  $('tl').innerHTML = TL.steps.length ? TL.steps.map((st, i) => `<div class="obj ${S.timelineRunning && i === S.timelineIndex ? 'sel' : ''}">
+      <div class="ctl"><span class="num" style="background:#24304a;color:#cfe">${i + 1}</span>
+        <select onchange="tlSet(${i},'type',this.value)">${Object.entries(STEP_TYPES).map(([v, n]) => `<option value="${v}" ${v === st.type ? 'selected' : ''}>${n}</option>`).join('')}</select>
+        <button class="ib" onclick="tlMove(${i},-1)">↑</button><button class="ib" onclick="tlMove(${i},1)">↓</button>
+        <button class="ib" onclick="TL.steps.splice(${i},1);tlSave()">✖</button></div>
+      <div class="ctl">${tlArg(st, i)}<input type="number" min="1" max="3600" value="${st.secs}" style="width:70px;flex:none" class="inp" onchange="tlSet(${i},'secs',+this.value)"><span style="color:var(--mut);font-size:13px">s</span></div>
+    </div>`).join('') : '<span class="hint">No steps yet. Add steps or start from the template.</span>';
 }
 
 // ---------- wishes ----------

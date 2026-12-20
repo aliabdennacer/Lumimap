@@ -28,6 +28,24 @@ remote page on any phone that is on the same Wi-Fi.
   **alignment grid on all surfaces**.
 - **4 scene slots** for saving and loading. Your work also saves automatically.
 
+## New in this version
+- **🎵 Music sync** – upload a song from your phone; it plays through the projector and the visuals pulse
+  on the beat (no microphone needed; the song is analyzed on the projector). Auto show changes every 16 beats.
+- **💌 Guest wishes wall** – guests scan a QR code, type a wish (English or Arabic) and it appears on the wall.
+  Add a *Wishes* object and a *Guest QR code* object; moderate or clear wishes from the phone.
+- **📷 Wall-photo editing** – the projector shows a white frame, you photograph the wall and tap its 4 corners;
+  the phone editor then shows your real wall behind the shapes.
+- **Shapes & masks** – rectangle, circle, rounded, triangle, hexagon, soft edges, and ⬛ mask objects that keep
+  light off a TV, window or faces.
+- **Smooth transitions** between visuals, **🎉 party buttons** (fireworks, confetti, ribbons, streamers, flash),
+  and **export / import** of all scenes.
+- **🎊 Occasion packs** – Eid, Ramadan, Qatar National Day, wedding, graduation and new baby, each with visuals,
+  colors and a bilingual sign. **Arabic text** works everywhere, with quick Arabic messages.
+- **🎞 Photo slideshow** of your uploaded images with slow zoom and crossfades.
+- **Building-mapping effects** – edge trace, tile flip and depth tunnel.
+- **🎬 Show timeline** – chain steps (occasion, song, countdown, fireworks, visuals…) and play them with one tap;
+  **⏰ schedule** a daily start time and set a **sleep timer**.
+
 ## Many objects, each with its own controls
 Every shape on the wall is an **object** (a box, the cake, a door…). On the phone page the
 **Objects** panel lists them all. Give each one a name, pick its own visual, color and brightness,
